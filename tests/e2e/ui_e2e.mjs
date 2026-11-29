@@ -120,9 +120,19 @@ try {
   }
   await page.locator('#netReportBackdrop [data-close-modal="netReportBackdrop"]').first().click();
 
-  // 5. All 9 themes switch cleanly
+  // 5. All 9 themes switch cleanly & Preferences dialog has scrollbar
   await page.click("#btnOpenPrefs");
   await page.locator("#prefsModalBackdrop").waitFor({ state: "visible", timeout: 5000 });
+  await page.click('[data-pref-tab="qrz"]');
+  const prefScrollCheck = await page.evaluate(() => {
+    const body = document.querySelector("#prefsModalBackdrop .modal-body");
+    const style = window.getComputedStyle(body);
+    return { overflowY: style.overflowY, clientHeight: body.clientHeight };
+  });
+  if (prefScrollCheck.overflowY !== "scroll" || prefScrollCheck.clientHeight <= 0) {
+    throw new Error(`Expected Preferences modal-body overflow-y: scroll, got ${JSON.stringify(prefScrollCheck)}`);
+  }
+  await page.click('[data-pref-tab="appearance"]');
   for (const theme of [
     "daylight", "paper-warm", "eoc-light", "sky-breeze",
     "shack-dark", "night-red", "amber-crt", "forest-eoc", "high-contrast",
