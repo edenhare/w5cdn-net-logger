@@ -104,6 +104,7 @@ export class ApiRouter {
   readonly nws: NwsWeatherService;
   readonly env: Record<string, string | undefined>;
   readonly updateCheckFn?: () => Promise<Record<string, unknown>>;
+  readonly updateApplyFn?: () => Promise<Record<string, unknown>>;
 
   constructor(
     db: NetLoggerDb,
@@ -112,6 +113,7 @@ export class ApiRouter {
       nws?: NwsWeatherService;
       env?: Record<string, string | undefined>;
       updateCheckFn?: () => Promise<Record<string, unknown>>;
+      updateApplyFn?: () => Promise<Record<string, unknown>>;
     }
   ) {
     this.db = db;
@@ -119,6 +121,7 @@ export class ApiRouter {
     this.nws = opts?.nws || new NwsWeatherService();
     this.env = opts?.env || process.env;
     this.updateCheckFn = opts?.updateCheckFn;
+    this.updateApplyFn = opts?.updateApplyFn;
   }
 
   private async maybeAppendSkywarnNwsAlert(netId: number, netType: string, netName: string): Promise<void> {
@@ -428,6 +431,7 @@ export class ApiRouter {
         });
       }
       if (method === "POST" && pathname === "/api/update/apply") {
+        if (this.updateApplyFn) return jsonResp(await this.updateApplyFn());
         return jsonResp({
           ok: false,
           message: "Use GitHub Releases or Electron auto-updater to install updates.",

@@ -1,38 +1,16 @@
+import { assertSafeXml, extractXmlTag } from "w5cdn-suite-core";
 import { APP_VERSION } from "../../shared/defaults";
 import { baseCallsign, normalizeCallsign, utcNowIso } from "../../shared/sanitize";
 import type { OperatorRecord } from "../../shared/types";
 import { NetLoggerDb } from "../db";
 import { getEffectiveQrzCredentials } from "./preferences";
 
+export { assertSafeXml, extractXmlTag };
+
 const QRZ_URL = "https://xmldata.qrz.com/xml/current/";
 const CALLOOK_URL = "https://callook.info";
 const USER_AGENT = `W5CDN-NetLogger/${APP_VERSION}`;
 const CACHE_TTL_MS = 30 * 24 * 3600 * 1000;
-
-const XML_ENTITIES: Record<string, string> = {
-  "&amp;": "&",
-  "&lt;": "<",
-  "&gt;": ">",
-  "&quot;": '"',
-  "&#39;": "'",
-  "&apos;": "'",
-};
-
-export function assertSafeXml(xmlText: string): void {
-  const head = xmlText.slice(0, 4096).toUpperCase();
-  if (head.includes("<!DOCTYPE") || head.includes("<!ENTITY")) {
-    throw new Error("XML DOCTYPE/ENTITY declarations are not permitted");
-  }
-}
-
-export function extractXmlTag(xml: string, tag: string): string {
-  const re = new RegExp(`<${tag}[^>]*>([\\s\\S]*?)</${tag}>`, "i");
-  const m = re.exec(xml);
-  if (!m) return "";
-  return m[1]
-    .replace(/&(amp|lt|gt|quot|apos|#39);/g, (entity) => XML_ENTITIES[entity] ?? entity)
-    .trim();
-}
 
 export class CallsignLookupService {
   private qrzKey: string | null = null;
