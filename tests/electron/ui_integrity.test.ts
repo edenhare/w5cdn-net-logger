@@ -83,4 +83,13 @@ describe("Static UI integrity, theme hygiene, and JS safety", () => {
     expect(script).not.toMatch(/\bdocument\.write\s*\(/);
     execFileSync(process.execPath, ["--check", APP_JS]);
   });
+
+  it("ensures Linux launcher scripts exist and use LF line endings", () => {
+    for (const rel of ["start.sh", "scripts/install_linux_desktop.sh"]) {
+      const p = path.join(ROOT, rel);
+      expect(fs.existsSync(p), `Missing ${rel}`).toBe(true);
+      const raw = fs.readFileSync(p, "utf-8");
+      expect(raw.includes("\r\n"), `${rel} contains CRLF`).toBe(false);
+    }
+  });
 });

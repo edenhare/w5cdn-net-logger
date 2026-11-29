@@ -12,7 +12,7 @@ cat > "$DESKTOP_FILE" <<EOF
 [Desktop Entry]
 Type=Application
 Name=W5CDN Net Logger
-Comment=Local Ham Radio Net Control, Skywarn, RACES & NTS Radiogram Logger
+Comment=Local Ham Radio Net Control Logger & ARRL Radiogram Cockpit
 Exec=$REPO_DIR/start.sh
 Path=$REPO_DIR
 Icon=$REPO_DIR/src/static/icon.png

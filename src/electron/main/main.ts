@@ -1,10 +1,33 @@
 import fs from "node:fs";
 import path from "node:path";
 import { app, BrowserWindow, dialog, ipcMain, Menu, protocol, shell } from "electron";
-import { applyGitUpdate, applyStandaloneUpdate, checkForUpdate, type UpdateCheckResult } from "w5cdn-suite-core";
+import {
+  applyGitUpdate,
+  applyStandaloneUpdate,
+  checkForUpdate,
+  loadSuiteWindowState,
+  sanitizeHttpUrl,
+  saveSuiteWindowState,
+  type UpdateCheckResult,
+} from "w5cdn-suite-core";
 import { APP_TITLE, APP_VERSION } from "../shared/defaults";
 import { loadConfigFile, NetLoggerDb } from "./db";
 import { ApiRouter } from "./router";
+
+const isSmokeBoot = process.env.NET_LOGGER_SMOKE_TEST === "1";
+if (!isSmokeBoot) {
+  const gotLock = app.requestSingleInstanceLock();
+  if (!gotLock) {
+    app.quit();
+  } else {
+    app.on("second-instance", () => {
+      if (mainWindow) {
+        if (mainWindow.isMinimized()) mainWindow.restore();
+        mainWindow.focus();
+      }
+    });
+  }
+}
 
 protocol.registerSchemesAsPrivileged([
   {
@@ -268,10 +291,12 @@ async function createWindow(): Promise<void> {
   registerDesktopIpc();
 
   const iconPath = path.join(staticDir, process.platform === "win32" ? "icon.ico" : "icon.png");
+  const winState = loadSuiteWindowState(dataDir, { width: 1440, height: 920 });
 
   mainWindow = new BrowserWindow({
-    width: 1440,
-    height: 920,
+    width: winState.width,
+    height: winState.height,
+    ...(typeof winState.x === "number" && typeof winState.y === "number" ? { x: winState.x, y: winState.y } : {}),
     minWidth: 1024,
     minHeight: 680,
     show: !isSmoke,
@@ -286,17 +311,40 @@ async function createWindow(): Promise<void> {
     },
   });
 
+  if (!isSmoke && winState.isMaximized) {
+    mainWindow.maximize();
+  }
+
   // Safe external link handling (only http/https)
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    try {
-      const parsed = new URL(url);
-      if (parsed.protocol === "http:" || parsed.protocol === "https:") {
-        void shell.openExternal(url);
-      }
-    } catch {
-      // Ignore malformed URLs
+    const safe = sanitizeHttpUrl(url);
+    if (safe) {
+      void shell.openExternal(safe);
     }
     return { action: "deny" };
+  });
+
+  mainWindow.webContents.on("will-navigate", (event, url) => {
+    if (!url.startsWith("app://local/")) {
+      event.preventDefault();
+      const safe = sanitizeHttpUrl(url);
+      if (safe) {
+        void shell.openExternal(safe);
+      }
+    }
+  });
+
+  mainWindow.on("close", () => {
+    if (!mainWindow || isSmoke) return;
+    const isMaximized = mainWindow.isMaximized();
+    const bounds = isMaximized ? mainWindow.getNormalBounds() : mainWindow.getBounds();
+    saveSuiteWindowState(dataDir, {
+      width: bounds.width,
+      height: bounds.height,
+      x: bounds.x,
+      y: bounds.y,
+      isMaximized,
+    });
   });
 
   // Native right-click spellcheck suggestions + clipboard context menu

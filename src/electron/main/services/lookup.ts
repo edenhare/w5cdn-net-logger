@@ -1,4 +1,10 @@
-import { assertSafeXml, extractXmlTag } from "w5cdn-suite-core";
+import path from "node:path";
+import {
+  assertSafeXml,
+  extractXmlTag,
+  readSharedOperatorCache,
+  writeSharedOperatorCache,
+} from "w5cdn-suite-core";
 import { APP_VERSION } from "../../shared/defaults";
 import { baseCallsign, normalizeCallsign, utcNowIso } from "../../shared/sanitize";
 import type { OperatorRecord } from "../../shared/types";
@@ -156,6 +162,33 @@ export class CallsignLookupService {
       }
     }
 
+    const prefs = getPreferences(db);
+    const sharedDir = path.dirname(prefs.radiograms_dir || db.baseDir);
+    if (!refresh) {
+      const ttlDays = prefs.lookup_cache_ttl_days || 30;
+      const sharedCached = readSharedOperatorCache(sharedDir, base, ttlDays);
+      if (sharedCached && (sharedCached.name || sharedCached.qth)) {
+        return {
+          callsign: sharedCached.callsign || base,
+          name: sharedCached.name || "",
+          qth: sharedCached.qth || sharedCached.city_state_zip || "",
+          city: sharedCached.city || "",
+          state: sharedCached.state || "",
+          county: sharedCached.county || "",
+          grid: sharedCached.grid || "",
+          country: sharedCached.country || "",
+          license_class: sharedCached.license_class || "",
+          preferred_name: cached?.preferred_name || "",
+          spotter_id: cached?.spotter_id || "",
+          races_id: cached?.races_id || "",
+          notes: cached?.notes || "",
+          source: "cache",
+          found: true,
+          from_cache: true,
+        };
+      }
+    }
+
     const fetched = (await this.fetchQrz(db, base)) || (await this.fetchCallook(base));
     if (fetched) {
       const now = utcNowIso();
@@ -213,6 +246,25 @@ export class CallsignLookupService {
         ]
       );
       db.persist();
+      writeSharedOperatorCache(sharedDir, {
+        found: true,
+        source: (merged.source as "qrz" | "callook") || "callook",
+        callsign: merged.callsign,
+        name: merged.name,
+        address: "",
+        city: merged.city,
+        state: merged.state,
+        zip: "",
+        city_state_zip: [merged.city, merged.state].filter(Boolean).join(", "),
+        county: merged.county,
+        qth: merged.qth,
+        grid: merged.grid,
+        lat: null,
+        lon: null,
+        country: merged.country,
+        license_class: merged.license_class,
+        email: "",
+      });
       const saved = NetLoggerDb.mapOperator(db.queryOne("SELECT * FROM operators WHERE callsign = ?", [merged.callsign])!);
       return { ...saved, found: true, from_cache: false };
     }
