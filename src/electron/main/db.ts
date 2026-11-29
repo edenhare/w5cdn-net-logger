@@ -1,9 +1,12 @@
 import fs from "node:fs";
 import path from "node:path";
 import initSqlJs, { type Database, type SqlValue } from "sql.js";
+import { loadConfigFile } from "w5cdn-suite-core";
 import { DEFAULT_SCRIPTS } from "../shared/defaults";
 import { utcNowIso } from "../shared/sanitize";
 import type { CheckinRecord, NetRecord, OperatorRecord, RadiogramRecord, ScriptRecord } from "../shared/types";
+
+export { loadConfigFile };
 
 const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS nets (
@@ -114,29 +117,6 @@ CREATE INDEX IF NOT EXISTS idx_checkins_callsign ON checkins(callsign);
 CREATE INDEX IF NOT EXISTS idx_nets_started_at ON nets(started_at DESC);
 CREATE INDEX IF NOT EXISTS idx_radiograms_net_id ON radiograms(net_id);
 `;
-
-export function loadConfigFile(filePath: string, env: Record<string, string | undefined> = process.env): void {
-  if (!fs.existsSync(filePath)) return;
-  let content: string;
-  try {
-    content = fs.readFileSync(filePath, "utf-8");
-  } catch {
-    return;
-  }
-  for (const rawLine of content.split(/\r?\n/)) {
-    const line = rawLine.trim();
-    if (!line || line.startsWith("#") || !line.includes("=")) continue;
-    const eqIdx = line.indexOf("=");
-    const key = line.slice(0, eqIdx).trim();
-    let val = line.slice(eqIdx + 1).trim();
-    if (val.length >= 2 && val[0] === val[val.length - 1] && (val[0] === "'" || val[0] === '"')) {
-      val = val.slice(1, -1);
-    }
-    if (key && env[key] === undefined) {
-      env[key] = val;
-    }
-  }
-}
 
 export class NetLoggerDb {
   private db!: Database;

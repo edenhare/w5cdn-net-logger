@@ -1,3 +1,7 @@
+import type { NetRollCallSort, NtsPrintLayout, SuitePreferenceGroupMeta } from "w5cdn-suite-core";
+
+export type { NetRollCallSort, NtsPrintLayout, SuitePreferenceGroupMeta };
+
 export type ThemeName =
   | "shack-dark"
   | "night-red"
@@ -205,7 +209,17 @@ export interface PreferencesResponse {
   script_panel_position: ScriptPanelPosition;
   panel_layout: Record<string, PanelLayoutEntry>;
   operator_call: string;
+  operator_name?: string;
+  operator_qth?: string;
+  home_grid?: string;
+  lookup_cache_ttl_days?: number;
   default_secondary_ncs: string;
+  net_default_signal_report?: string;
+  net_roll_call_sort?: NetRollCallSort;
+  nts_start_msg_number?: number;
+  nts_default_precedence?: RadiogramPrecedence;
+  nts_default_hx?: string;
+  nts_default_print_layout?: NtsPrintLayout;
   qrz_user: string;
   qrz_pass_set: boolean;
   qrz_source: "preferences" | "mixed" | "env" | "none";
@@ -217,6 +231,7 @@ export interface PreferencesResponse {
   net_type_defaults: Record<string, NetTypeDefaultEntry>;
   digital_routing: DigitalRoutingConfig;
   ncs_script: string;
+  preference_groups?: readonly SuitePreferenceGroupMeta[];
 }
 
 export class ApiError extends Error {

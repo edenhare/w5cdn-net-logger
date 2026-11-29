@@ -1,5 +1,5 @@
 import fs from "node:fs";
-import net from "node:net";
+import { TelnetSession, buildNtsBbsSubject } from "w5cdn-suite-core";
 import { cleanSingleLine, safeChildPath, utcNowIso } from "../../shared/sanitize";
 import type { DigitalRoutingConfig, NetRecord, RadiogramRecord } from "../../shared/types";
 import type { NetLoggerDb } from "../db";
@@ -7,109 +7,7 @@ import { getDigitalOutboxDir, getEffectiveBpqPassword, getPreferences } from "./
 import { formatRadiogramText, updateRadiogram } from "./radiograms";
 
 export function buildRadiogramBbsSubject(rg: RadiogramRecord): string {
-  const csz = (rg.to_city_state_zip || "").trim().toUpperCase();
-  const zipMatch = /\b(\d{5})\b/.exec(csz);
-  const zip = zipMatch ? zipMatch[1] : "";
-  const cityState = csz.replace(/\b\d{5}(?:-\d{4})?\b/, "").replace(/,/g, "").trim();
-  const loc = [zip, cityState].filter(Boolean).join(" ").trim() || rg.to_name || "NTS";
-  return `${loc} ${rg.precedence || "R"} NR ${rg.msg_number}`.trim().slice(0, 60);
-}
-
-class TelnetClient {
-  private socket: net.Socket;
-  private buf = "";
-  private transcript = "";
-  private closed = false;
-  private waiters: Array<{
-    check: (b: string) => boolean;
-    resolve: (b: string) => void;
-    reject: (e: Error) => void;
-    timer: NodeJS.Timeout;
-  }> = [];
-
-  constructor(host: string, port: number) {
-    this.socket = net.createConnection({ host, port });
-    this.socket.setEncoding("utf-8");
-    this.socket.on("data", (chunk: string) => {
-      const cleaned = chunk.replace(/\r/g, "");
-      this.buf += cleaned;
-      this.transcript += cleaned;
-      for (let i = this.waiters.length - 1; i >= 0; i -= 1) {
-        const w = this.waiters[i];
-        if (w.check(this.buf)) {
-          clearTimeout(w.timer);
-          this.waiters.splice(i, 1);
-          const out = this.buf;
-          this.buf = "";
-          w.resolve(out);
-        }
-      }
-    });
-    this.socket.on("error", (err) => {
-      this.closed = true;
-      for (const w of this.waiters.splice(0)) {
-        clearTimeout(w.timer);
-        w.reject(err);
-      }
-    });
-    this.socket.on("close", () => {
-      this.closed = true;
-      for (const w of this.waiters.splice(0)) {
-        clearTimeout(w.timer);
-        const out = this.buf;
-        this.buf = "";
-        w.resolve(out);
-      }
-    });
-  }
-
-  connect(timeoutMs = 5000): Promise<void> {
-    return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error("Telnet connection timed out")), timeoutMs);
-      this.socket.once("connect", () => {
-        clearTimeout(timer);
-        resolve();
-      });
-      this.socket.once("error", (err) => {
-        clearTimeout(timer);
-        reject(err);
-      });
-    });
-  }
-
-  waitFor(pattern: RegExp, timeoutMs = 4000): Promise<string> {
-    if (pattern.test(this.buf) || this.closed) {
-      const out = this.buf;
-      this.buf = "";
-      return Promise.resolve(out);
-    }
-    return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {
-        const idx = this.waiters.findIndex((w) => w.timer === timer);
-        if (idx !== -1) this.waiters.splice(idx, 1);
-        const out = this.buf;
-        this.buf = "";
-        resolve(out);
-      }, timeoutMs);
-      this.waiters.push({ check: (b) => pattern.test(b), resolve, reject, timer });
-    });
-  }
-
-  sendLine(line: string): void {
-    if (!this.closed) {
-      this.socket.write(`${line}\r\n`);
-      this.transcript += `> ${line}\n`;
-    }
-  }
-
-  getTranscript(): string {
-    return this.transcript.trim();
-  }
-
-  close(): void {
-    this.closed = true;
-    this.socket.destroy();
-  }
+  return buildNtsBbsSubject(rg);
 }
 
 export async function testDigitalNode(
@@ -128,9 +26,9 @@ export async function testDigitalNode(
     if (!host || !port || !user) {
       return { ok: false, message: "Enter BBS Host, Telnet Port, and Username first.", transcript: "" };
     }
-    const client = new TelnetClient(host, port);
+    const client = new TelnetSession(host, port);
     try {
-      await client.connect(5000);
+      await client.waitConnect(5000);
       await client.waitFor(/user|callsign|login|:/i, 3000);
       client.sendLine(user);
       const afterUser = await client.waitFor(/pass|connected|de\s|>/i, 3000);
@@ -182,9 +80,9 @@ async function submitViaBpqTelnet(
   subject: string,
   body: string
 ): Promise<{ ok: boolean; message: string; transcript: string }> {
-  const client = new TelnetClient(dr.tnc_host, dr.tnc_port);
+  const client = new TelnetSession(dr.tnc_host, dr.tnc_port);
   try {
-    await client.connect(5000);
+    await client.waitConnect(5000);
     await client.waitFor(/user|callsign|login|:/i, 3000);
     client.sendLine(dr.bpq_user);
     const afterUser = await client.waitFor(/pass|connected|de\s|>/i, 3000);

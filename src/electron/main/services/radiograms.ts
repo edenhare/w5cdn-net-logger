@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { computeArrlCheck as coreComputeArrlCheck, normalizeArrlHx } from "w5cdn-suite-core";
 import { VALID_RADIOGRAM_PRECEDENCES, VALID_RADIOGRAM_STATUSES } from "../../shared/defaults";
 import { cleanSingleLine, safeChildPath, utcNowIso } from "../../shared/sanitize";
 import {
@@ -10,38 +11,18 @@ import {
 } from "../../shared/types";
 import { NetLoggerDb } from "../db";
 import { computeOperatorHours } from "./nets";
-import { getOperatorCall, getRadiogramsDir } from "./preferences";
+import { getOperatorCall, getPreferences, getRadiogramsDir } from "./preferences";
 
-const ARL_NUMBER_WORDS = new Set([
-  "ONE", "TWO", "THREE", "FOUR", "FIVE", "SIX", "SEVEN", "EIGHT", "NINE", "TEN",
-  "ELEVEN", "TWELVE", "THIRTEEN", "FOURTEEN", "FIFTEEN", "SIXTEEN", "SEVENTEEN",
-  "EIGHTEEN", "NINETEEN", "TWENTY", "THIRTY", "FORTY", "FIFTY", "SIXTY", "SEVENTY",
-]);
+export { normalizeArrlHx };
+
+export function computeArrlCheck(messageText: string): [number, string] {
+  const res = coreComputeArrlCheck(messageText);
+  return [res.count, res.label];
+}
+
 const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
 const MONTH_NAMES = ["JANUARY", "FEBRUARY", "MARCH", "APRIL", "MAY", "JUNE", "JULY", "AUGUST", "SEPTEMBER", "OCTOBER", "NOVEMBER", "DECEMBER"];
 const MONTH_SHORT = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
-
-export function normalizeArrlHx(raw: string): string {
-  const cleaned = (raw || "").trim().toUpperCase();
-  if (!cleaned) return "";
-  return cleaned
-    .split(/\s+/)
-    .map((tok) => (/^[A-G]\d*$/.test(tok) ? `HX${tok}` : tok))
-    .join(" ");
-}
-
-export function computeArrlCheck(messageText: string): [number, string] {
-  const tokens = (messageText || "").trim().split(/\s+/).filter(Boolean);
-  const count = tokens.length;
-  const upper = tokens.map((t) => t.toUpperCase());
-  const hasArl = upper.some(
-    (tok, i) =>
-      tok === "ARL" &&
-      i + 1 < upper.length &&
-      (ARL_NUMBER_WORDS.has(upper[i + 1]) || /^\d+$/.test(upper[i + 1]))
-  );
-  return [count, hasArl && count > 0 ? `ARL ${count}` : String(count)];
-}
 
 export function formatRadiogramText(rg: RadiogramRecord, defaultCall = "W5CDN"): string {
   const hxNorm = normalizeArrlHx(rg.hx || "");
@@ -90,7 +71,8 @@ function writeRadiogramFile(db: NetLoggerDb, rg: RadiogramRecord): string {
 
 function nextRadiogramNumber(db: NetLoggerDb): string {
   const rows = db.queryAll<{ msg_number: string }>("SELECT msg_number FROM radiograms");
-  let maxNum = 0;
+  const startNum = Math.max(1, getPreferences(db).nts_start_msg_number || 1);
+  let maxNum = startNum - 1;
   for (const r of rows) {
     if (/^\d+$/.test(String(r.msg_number || "").trim())) {
       maxNum = Math.max(maxNum, Number.parseInt(String(r.msg_number), 10));
@@ -142,15 +124,16 @@ export function createRadiogram(db: NetLoggerDb, payload: Record<string, unknown
   const defaultTime = `${String(dt.getUTCHours()).padStart(2, "0")}${String(dt.getUTCMinutes()).padStart(2, "0")}Z`;
   const defaultDate = `${MONTH_SHORT[dt.getUTCMonth()]} ${String(dt.getUTCDate()).padStart(2, "0")}`;
 
-  const precedence = String(payload.precedence ?? "R").toUpperCase() as RadiogramPrecedence;
+  const prefs = getPreferences(db);
+  const precedence = String(payload.precedence ?? prefs.nts_default_precedence ?? "R").toUpperCase() as RadiogramPrecedence;
   if (!VALID_RADIOGRAM_PRECEDENCES.has(precedence)) throw new ApiError(422, "Invalid precedence");
   const status = String(payload.status ?? "LISTED").toUpperCase() as RadiogramStatus;
   if (!VALID_RADIOGRAM_STATUSES.has(status)) throw new ApiError(422, "Invalid radiogram status");
 
   const netId = payload.net_id === null || payload.net_id === undefined ? null : Number(payload.net_id);
   const msgNumber = cleanSingleLine(payload.msg_number ?? "", 20).toUpperCase() || nextRadiogramNumber(db);
-  const hx = normalizeArrlHx(cleanSingleLine(payload.hx ?? "", 20));
-  const origin = cleanSingleLine(payload.station_of_origin ?? "", 24).toUpperCase() || getOperatorCall(db);
+  const hx = normalizeArrlHx(cleanSingleLine(payload.hx !== undefined ? payload.hx : prefs.nts_default_hx ?? "", 20));
+  const origin = cleanSingleLine(payload.station_of_origin ?? "", 24).toUpperCase() || prefs.operator_call;
   const msgText = String(payload.message_text ?? "").replace(/\x00/g, "").trim().slice(0, 2000).toUpperCase();
   const [checkCount, checkText] = computeArrlCheck(msgText);
 

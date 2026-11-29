@@ -1,5 +1,13 @@
 import path from "node:path";
 import {
+  SUITE_PREFERENCE_GROUPS,
+  normalizeArrlHx,
+  readSharedSuitePreferences,
+  writeSharedSuitePreferences,
+  type NetRollCallSort,
+  type NtsPrintLayout,
+} from "w5cdn-suite-core";
+import {
   DEFAULT_DIGITAL_ROUTING,
   DEFAULT_NCS_SCRIPT,
   DEFAULT_NET_TYPE_DEFAULTS,
@@ -300,6 +308,20 @@ export function getPreferences(
           : "none";
 
   const dr = sanitizeDigitalRouting(stored.digital_routing);
+  const rgDir = getRadiogramsDir(db, env);
+  const sharedCfgPath = path.join(path.dirname(rgDir), "config.txt");
+  const sharedSuite = readSharedSuitePreferences(sharedCfgPath);
+
+  const ttlDays = parseIntSetting(stored.lookup_cache_ttl_days || env.LOOKUP_CACHE_TTL_DAYS, sharedSuite.lookup_cache_ttl_days || 30, 1, 365);
+  const startMsgNum = parseIntSetting(stored.nts_start_msg_number || env.NTS_START_MSG_NUMBER, sharedSuite.nts_start_msg_number || 1, 1, 999999);
+  const rawRollSort = (stored.net_roll_call_sort || env.NET_ROLL_CALL_SORT || sharedSuite.net_roll_call_sort || "checkin_order").trim() as NetRollCallSort;
+  const net_roll_call_sort: NetRollCallSort =
+    rawRollSort === "callsign_alpha" || rawRollSort === "status_priority" ? rawRollSort : "checkin_order";
+  const rawPrintLayout = (stored.nts_default_print_layout || env.NTS_DEFAULT_PRINT_LAYOUT || sharedSuite.nts_default_print_layout || "1up").trim() as NtsPrintLayout;
+  const nts_default_print_layout: NtsPrintLayout = rawPrintLayout === "2up" ? "2up" : "1up";
+  const rawDefPrec = (stored.nts_default_precedence || env.NTS_DEFAULT_PRECEDENCE || sharedSuite.nts_default_precedence || "R").trim().toUpperCase();
+  const nts_default_precedence = (["R", "W", "P", "EMERGENCY"].includes(rawDefPrec) ? rawDefPrec : "R") as PreferencesResponse["nts_default_precedence"];
+
   return {
     theme,
     ui_font,
@@ -310,14 +332,24 @@ export function getPreferences(
     script_panel_position,
     panel_layout,
     operator_call: getOperatorCall(db, env),
-    default_secondary_ncs: (stored.default_secondary_ncs || "").trim().toUpperCase(),
+    operator_name: (stored.operator_name || env.OPERATOR_NAME || sharedSuite.operator_name || "").trim(),
+    operator_qth: (stored.operator_qth || env.OPERATOR_QTH || sharedSuite.operator_qth || "").trim(),
+    home_grid: (stored.home_grid || env.HOME_GRID || sharedSuite.home_grid || "EM22").trim().toUpperCase(),
+    lookup_cache_ttl_days: ttlDays,
+    default_secondary_ncs: (stored.default_secondary_ncs || env.DEFAULT_SECONDARY_NCS || "").trim().toUpperCase(),
+    net_default_signal_report: (stored.net_default_signal_report || env.NET_DEFAULT_SIGNAL_REPORT || sharedSuite.net_default_signal_report || "59").trim() || "59",
+    net_roll_call_sort,
+    nts_start_msg_number: startMsgNum,
+    nts_default_precedence,
+    nts_default_hx: normalizeArrlHx(stored.nts_default_hx || env.NTS_DEFAULT_HX || sharedSuite.nts_default_hx || ""),
+    nts_default_print_layout,
     qrz_user: effectiveUser,
     qrz_pass_set: Boolean(effectivePass),
     qrz_source,
     qrz_configured: Boolean(effectiveUser && effectivePass),
-    radiograms_dir: getRadiogramsDir(db, env),
-    nws_county: (stored.nws_county || "").trim(),
-    nws_state: (stored.nws_state || "").trim().toUpperCase(),
+    radiograms_dir: rgDir,
+    nws_county: (stored.nws_county || env.HOME_COUNTY || "").trim(),
+    nws_state: (stored.nws_state || env.HOME_STATE || "").trim().toUpperCase(),
     nws_contact: sanitizeNwsContact(stored.nws_contact),
     net_type_defaults: sanitizeNetTypeDefaults(stored.net_type_defaults),
     digital_routing: {
@@ -326,6 +358,7 @@ export function getPreferences(
       bpq_pass_set: Boolean(getEffectiveBpqPassword(db, env)),
     },
     ncs_script: stored.ncs_script !== undefined ? stored.ncs_script : DEFAULT_NCS_SCRIPT,
+    preference_groups: SUITE_PREFERENCE_GROUPS,
   };
 }
 
@@ -386,9 +419,51 @@ export function updatePreferences(
     const raw = String(payload.operator_call || "").trim();
     db.setSetting("operator_call", raw ? normalizeCallsign(raw) : "", now);
   }
+  if (payload.operator_name !== undefined) {
+    db.setSetting("operator_name", cleanSingleLine(payload.operator_name, 80), now);
+  }
+  if (payload.operator_qth !== undefined) {
+    db.setSetting("operator_qth", cleanSingleLine(payload.operator_qth, 120), now);
+  }
+  if (payload.home_grid !== undefined) {
+    db.setSetting("home_grid", cleanSingleLine(payload.home_grid, 8).toUpperCase(), now);
+  }
+  if (payload.lookup_cache_ttl_days !== undefined) {
+    const ttl = Number(payload.lookup_cache_ttl_days);
+    if (Number.isFinite(ttl) && ttl >= 1 && ttl <= 365) {
+      db.setSetting("lookup_cache_ttl_days", String(Math.floor(ttl)), now);
+    }
+  }
   if (payload.default_secondary_ncs !== undefined) {
     const raw = String(payload.default_secondary_ncs || "").trim();
     db.setSetting("default_secondary_ncs", raw ? normalizeCallsign(raw) : "", now);
+  }
+  if (payload.net_default_signal_report !== undefined) {
+    db.setSetting("net_default_signal_report", cleanSingleLine(payload.net_default_signal_report, 20) || "59", now);
+  }
+  if (payload.net_roll_call_sort !== undefined) {
+    const sortVal = String(payload.net_roll_call_sort || "").trim();
+    if (["checkin_order", "callsign_alpha", "status_priority"].includes(sortVal)) {
+      db.setSetting("net_roll_call_sort", sortVal, now);
+    }
+  }
+  if (payload.nts_start_msg_number !== undefined) {
+    const startNum = Number(payload.nts_start_msg_number);
+    if (Number.isFinite(startNum) && startNum >= 1 && startNum <= 999999) {
+      db.setSetting("nts_start_msg_number", String(Math.floor(startNum)), now);
+    }
+  }
+  if (payload.nts_default_precedence !== undefined) {
+    const prec = String(payload.nts_default_precedence || "R").trim().toUpperCase();
+    if (["R", "W", "P", "EMERGENCY"].includes(prec)) {
+      db.setSetting("nts_default_precedence", prec, now);
+    }
+  }
+  if (payload.nts_default_hx !== undefined) {
+    db.setSetting("nts_default_hx", normalizeArrlHx(cleanSingleLine(payload.nts_default_hx, 20)), now);
+  }
+  if (payload.nts_default_print_layout !== undefined) {
+    db.setSetting("nts_default_print_layout", payload.nts_default_print_layout === "2up" ? "2up" : "1up", now);
   }
   if (payload.qrz_user !== undefined) {
     db.setSetting("qrz_user", cleanSingleLine(payload.qrz_user, 120), now);
@@ -453,5 +528,24 @@ export function updatePreferences(
   }
 
   db.persist();
-  return getPreferences(db, env);
+  const updated = getPreferences(db, env);
+  const sharedCfgPath = path.join(path.dirname(updated.radiograms_dir), "config.txt");
+  writeSharedSuitePreferences(sharedCfgPath, {
+    operator_call: updated.operator_call,
+    operator_name: updated.operator_name || "",
+    operator_qth: updated.operator_qth || "",
+    home_grid: updated.home_grid || "EM22",
+    home_county: updated.nws_county || "Smith",
+    home_state: updated.nws_state || "TX",
+    lookup_cache_ttl_days: updated.lookup_cache_ttl_days || 30,
+    qrz_user: updated.qrz_user || "",
+    default_secondary_ncs: updated.default_secondary_ncs || "",
+    net_default_signal_report: updated.net_default_signal_report || "59",
+    net_roll_call_sort: updated.net_roll_call_sort || "checkin_order",
+    nts_start_msg_number: updated.nts_start_msg_number || 1,
+    nts_default_precedence: updated.nts_default_precedence || "R",
+    nts_default_hx: updated.nts_default_hx || "",
+    nts_default_print_layout: updated.nts_default_print_layout || "1up",
+  });
+  return updated;
 }

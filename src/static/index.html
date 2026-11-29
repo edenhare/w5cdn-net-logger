@@ -879,29 +879,132 @@
 
           <!-- Tab 2: QRZ, Operator & Routing Folder -->
           <div id="prefTabQrz" class="hidden" style="display:flex; flex-direction:column; gap:12px;">
-            <div class="form-grid-2">
-              <div class="field">
-                <label for="prefOperatorCall">Default Operator / NCS Callsign</label>
-                <input type="text" id="prefOperatorCall" class="input callsign-input" placeholder="W5CDN" />
-                <span style="font-size:0.82em; color:var(--text-muted);">Leave blank to inherit <code>OPERATOR_CALL</code> (default: W5CDN).</span>
+            <!-- Group 1: Shared Suite Profile (All 3 Apps) -->
+            <div style="display:flex; flex-direction:column; gap:9px; padding:10px 12px; border:1px solid var(--border-strong); border-radius:var(--radius-sm); background:var(--bg-input);">
+              <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
+                <div>
+                  <div style="font-weight:700;">1. W5CDN Suite Shared Station &amp; Lookup Profile</div>
+                  <div style="font-size:0.82em; color:var(--text-secondary);">Synchronized across Net Logger, NTS Traffic Manager, and RadioPlanner via <code class="mono">W5CDN/shared/config.txt</code>.</div>
+                </div>
+                <span class="pill mono" style="border-color:var(--accent-blue); color:var(--accent-blue);">ALL 3 APPS • Net Logger • NTS • RadioPlanner</span>
               </div>
-              <div class="field">
-                <label for="prefDefaultSecondaryNcs">Default Secondary / Logger NCS (optional)</label>
-                <input type="text" id="prefDefaultSecondaryNcs" class="input callsign-input" placeholder="Optional (e.g. W5CDN)" />
-                <span style="font-size:0.82em; color:var(--text-muted);">Pre-fills Secondary NCS on new nets when you routinely log for another NCS.</span>
+              <div class="form-grid-4">
+                <div class="field">
+                  <label for="prefOperatorCall">Default Operator / NCS Callsign</label>
+                  <input type="text" id="prefOperatorCall" class="input callsign-input" placeholder="W5CDN" />
+                </div>
+                <div class="field">
+                  <label for="prefOperatorName">Operator Name</label>
+                  <input type="text" id="prefOperatorName" class="input" placeholder="Eden Hare" />
+                </div>
+                <div class="field">
+                  <label for="prefOperatorQth">Default Place of Origin / QTH</label>
+                  <input type="text" id="prefOperatorQth" class="input" placeholder="TYLER, TX" />
+                </div>
+                <div class="field">
+                  <label for="prefHomeGrid">Home Grid Square</label>
+                  <input type="text" id="prefHomeGrid" class="input mono" placeholder="EM22" />
+                </div>
+              </div>
+              <div class="form-grid-3">
+                <div class="field">
+                  <label for="prefNwsCounty">Home / Skywarn County (comma-separated)</label>
+                  <input type="text" id="prefNwsCounty" class="input" placeholder="e.g. Smith, Cherokee, Wood" />
+                </div>
+                <div class="field">
+                  <label for="prefNwsState">Home State (2-Letter)</label>
+                  <input type="text" id="prefNwsState" class="input mono" maxlength="2" style="text-transform:uppercase;" placeholder="e.g. TX" />
+                </div>
+                <div class="field">
+                  <label for="prefLookupCacheTtl">Callsign Lookup Cache TTL (Days)</label>
+                  <input type="number" id="prefLookupCacheTtl" class="input mono" min="1" max="365" value="30" />
+                </div>
               </div>
             </div>
 
-            <hr style="border:none; border-top:1px solid var(--border); margin:2px 0;" />
+            <!-- Group 2: Net Logger Only (NCS & Check-In Defaults) -->
+            <div style="display:flex; flex-direction:column; gap:9px; padding:10px 12px; border:1px solid var(--border-strong); border-radius:var(--radius-sm); background:var(--bg-input);">
+              <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
+                <div>
+                  <div style="font-weight:700;">2. Net Logger (NCS &amp; Roll-Call Defaults)</div>
+                  <div style="font-size:0.82em; color:var(--text-secondary);">Applies to W5CDN Net Logger check-in entry and roll-call workflow.</div>
+                </div>
+                <span class="pill mono" style="border-color:var(--accent-amber); color:var(--accent-amber);">Net Logger Only</span>
+              </div>
+              <div class="form-grid-3">
+                <div class="field">
+                  <label for="prefDefaultSecondaryNcs">Default Secondary / Logger NCS</label>
+                  <input type="text" id="prefDefaultSecondaryNcs" class="input callsign-input" placeholder="Optional (e.g. W5CDN)" />
+                </div>
+                <div class="field">
+                  <label for="prefNetDefaultSignal">Default Signal Report Placeholder</label>
+                  <input type="text" id="prefNetDefaultSignal" class="input mono" placeholder="59 / FQ" value="59" />
+                </div>
+                <div class="field">
+                  <label for="prefNetRollSort">Roll-Call Next-Uncalled Order</label>
+                  <select id="prefNetRollSort" class="select">
+                    <option value="checkin_order">Check-In Order (#1 → Last)</option>
+                    <option value="callsign_alpha">Callsign Alphabetical (A → Z)</option>
+                    <option value="status_priority">Traffic / Priority First</option>
+                  </select>
+                </div>
+              </div>
+            </div>
 
+            <!-- Group 3: NTS Traffic Manager & Net Logger Radiograms -->
+            <div style="display:flex; flex-direction:column; gap:9px; padding:10px 12px; border:1px solid var(--border-strong); border-radius:var(--radius-sm); background:var(--bg-input);">
+              <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
+                <div>
+                  <div style="font-weight:700;">3. NTS Traffic Manager &amp; Radiogram Defaults</div>
+                  <div style="font-size:0.82em; color:var(--text-secondary);">Shared between W5CDN NTS Traffic Manager and Net Logger's ARRL Radiograms panel.</div>
+                </div>
+                <span class="pill mono" style="border-color:var(--accent-emerald); color:var(--accent-emerald);">NTS Traffic Manager • Net Logger Radiograms</span>
+              </div>
+              <div class="form-grid-4">
+                <div class="field">
+                  <label for="prefNtsStartNum">Starting Auto NR</label>
+                  <input type="number" id="prefNtsStartNum" class="input mono" min="1" value="1" />
+                </div>
+                <div class="field">
+                  <label for="prefNtsDefPrec">Default Precedence</label>
+                  <select id="prefNtsDefPrec" class="select">
+                    <option value="R">R — Routine</option>
+                    <option value="W">W — Health &amp; Welfare</option>
+                    <option value="P">P — Priority</option>
+                    <option value="EMERGENCY">EMERGENCY</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="prefNtsDefHx">Default Handling (HX)</label>
+                  <input type="text" id="prefNtsDefHx" class="input mono" placeholder="e.g. HXG or HXC" />
+                </div>
+                <div class="field">
+                  <label for="prefNtsDefPrintLayout">Default Print Layout</label>
+                  <select id="prefNtsDefPrintLayout" class="select">
+                    <option value="1up">1-Up Full Sheet</option>
+                    <option value="2up">2-Up Compact Sheet</option>
+                  </select>
+                </div>
+              </div>
+              <div class="field">
+                <label for="prefRadiogramsDir">NTS Radiograms Routing Folder</label>
+                <input type="text" id="prefRadiogramsDir" class="input mono" placeholder="radiograms (relative to app folder or full Windows path)" />
+                <span style="font-size:0.82em; color:var(--text-muted);">Every created ARRL Radiogram is automatically saved here as a <code>.txt</code> file and shared with W5CDN NTS Traffic Manager.</span>
+              </div>
+            </div>
+
+            <!-- Group 4: QRZ.com XML API Credentials -->
             <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
               <div>
-                <div style="font-weight:700;">QRZ.com XML API Credentials</div>
+                <div style="font-weight:700;">4. QRZ.com XML API Credentials</div>
                 <div style="font-size:0.84em; color:var(--text-secondary);" id="prefQrzSourceInfo">
                   Credentials stored locally in SQLite. Falls back to Callook.info if blank or unavailable.
                 </div>
               </div>
-              <button type="button" class="btn btn-sm" id="btnTestQrz">Test QRZ Login</button>
+              <div style="display:flex; align-items:center; gap:6px;">
+                <span class="pill mono">ALL 3 APPS</span>
+                <button type="button" class="btn btn-sm" id="btnTestQrz">Test QRZ Login</button>
+              </div>
             </div>
 
             <div class="form-grid-2">
@@ -928,20 +1031,9 @@
             <hr style="border:none; border-top:1px solid var(--border); margin:2px 0;" />
 
             <div>
-              <div style="font-weight:700;">Skywarn / NWS Default County &amp; Office Contact</div>
+              <div style="font-weight:700;">5. Skywarn / NWS Forecast Office Contact (Net Logger Only)</div>
               <div style="font-size:0.84em; color:var(--text-secondary);">
-                Pre-set your Skywarn county coverage and how to contact your National Weather Service (WFO) office during severe weather nets.
-              </div>
-            </div>
-
-            <div class="form-grid-2">
-              <div class="field">
-                <label for="prefNwsCounty">County / Counties (comma-separated)</label>
-                <input type="text" id="prefNwsCounty" class="input" placeholder="e.g. Smith, Cherokee, Wood" />
-              </div>
-              <div class="field">
-                <label for="prefNwsState">State (2-Letter)</label>
-                <input type="text" id="prefNwsState" class="input mono" maxlength="2" style="text-transform:uppercase;" placeholder="e.g. TX" />
+                How to contact your National Weather Service (WFO) office during severe weather nets.
               </div>
             </div>
 
@@ -981,14 +1073,6 @@
             <div class="field">
               <label for="prefNwsContactNotes">Skywarn Reporting Criteria &amp; NWS Contact Notes</label>
               <textarea id="prefNwsContactNotes" class="textarea" rows="2" placeholder="e.g. Immediate call-in: tornado, funnel cloud, wall cloud rotation, hail >= 1 in, wind >= 58 mph, flash flooding, structural damage."></textarea>
-            </div>
-
-            <hr style="border:none; border-top:1px solid var(--border); margin:2px 0;" />
-
-            <div class="field">
-              <label for="prefRadiogramsDir">NTS Radiograms Routing Folder</label>
-              <input type="text" id="prefRadiogramsDir" class="input mono" placeholder="radiograms (relative to app folder or full Windows path)" />
-              <span style="font-size:0.82em; color:var(--text-muted);">Every created ARRL Radiogram is automatically saved here as a <code>.txt</code> file and preserved permanently in NTS History.</span>
             </div>
 
             <hr style="border:none; border-top:1px solid var(--border); margin:2px 0;" />

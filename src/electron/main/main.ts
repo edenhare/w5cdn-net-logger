@@ -1,7 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { app, BrowserWindow, dialog, ipcMain, Menu, protocol, shell } from "electron";
-import { APP_TITLE } from "../shared/defaults";
+import { applyGitUpdate, applyStandaloneUpdate, checkForUpdate, type UpdateCheckResult } from "w5cdn-suite-core";
+import { APP_TITLE, APP_VERSION } from "../shared/defaults";
 import { loadConfigFile, NetLoggerDb } from "./db";
 import { ApiRouter } from "./router";
 
@@ -178,7 +179,89 @@ async function createWindow(): Promise<void> {
     : path.join(dataDir, "net_logger.db");
 
   db = await NetLoggerDb.open(dbPath, dataDir);
-  const router = new ApiRouter(db);
+  let lastUpdateCheck: UpdateCheckResult | null = null;
+  const repoRoot = path.resolve(__dirname, "..", "..");
+  const createPreUpdateBackup = async (): Promise<string | null> => {
+    if (db && fs.existsSync(db.dbPath)) {
+      try {
+        db.persist();
+        const bakPath = path.join(dataDir, "net_logger.pre_update.bak");
+        fs.copyFileSync(db.dbPath, bakPath);
+        return bakPath;
+      } catch {
+        return null;
+      }
+    }
+    return null;
+  };
+  const router = new ApiRouter(db, {
+    updateCheckFn: async () => {
+      const res = await checkForUpdate({
+        appName: APP_TITLE,
+        currentVersion: APP_VERSION,
+        repo: "edenhare/w5cdn-net-logger",
+        projectDir: repoRoot,
+      });
+      lastUpdateCheck = res;
+      return res as unknown as Record<string, unknown>;
+    },
+    updateApplyFn: async () => {
+      const checkRes =
+        lastUpdateCheck ??
+        (await checkForUpdate({
+          appName: APP_TITLE,
+          currentVersion: APP_VERSION,
+          repo: "edenhare/w5cdn-net-logger",
+          projectDir: repoRoot,
+        }));
+      lastUpdateCheck = checkRes;
+      if (!checkRes.update_available || !checkRes.can_self_update) {
+        return {
+          ok: false,
+          message: checkRes.message,
+          target_version: checkRes.latest_version,
+        };
+      }
+      if (checkRes.install_mode === "git") {
+        const res = await applyGitUpdate({
+          appName: APP_TITLE,
+          currentVersion: APP_VERSION,
+          projectDir: repoRoot,
+          createPreUpdateBackupFn: createPreUpdateBackup,
+        });
+        if (res.ok && res.restart_required) {
+          setTimeout(() => {
+            app.relaunch();
+            app.exit(0);
+          }, 800);
+        }
+        return res;
+      }
+      if (checkRes.install_mode === "standalone" && checkRes.asset_url && checkRes.asset_name && checkRes.checksum_url) {
+        return applyStandaloneUpdate({
+          baseDir: dataDir,
+          currentVersion: APP_VERSION,
+          appName: APP_TITLE,
+          assetName: checkRes.asset_name,
+          assetUrl: checkRes.asset_url,
+          checksumUrl: checkRes.checksum_url,
+          createPreUpdateBackupFn: createPreUpdateBackup,
+          onRestartRequested: () => {
+            if (db) {
+              db.close();
+              db = null;
+            }
+            app.quit();
+          },
+        });
+      }
+      return {
+        ok: false,
+        message: "Use GitHub Releases to download the latest installer.",
+        target_version: checkRes.latest_version,
+      };
+    },
+  });
   const staticDir = resolveStaticDir();
 
   registerAppProtocol(router, staticDir);
