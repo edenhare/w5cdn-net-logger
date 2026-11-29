@@ -1019,7 +1019,17 @@
         updateSliderTooltip("prefCallsignSize", "prefCallsignSizeTip");
 
         $("prefOperatorCall").value = p.operator_call || "";
+        if ($("prefOperatorName")) $("prefOperatorName").value = p.operator_name || "";
+        if ($("prefOperatorQth")) $("prefOperatorQth").value = p.operator_qth || "";
+        if ($("prefHomeGrid")) $("prefHomeGrid").value = p.home_grid || "EM22";
+        if ($("prefLookupCacheTtl")) $("prefLookupCacheTtl").value = String(p.lookup_cache_ttl_days || 30);
         $("prefDefaultSecondaryNcs").value = p.default_secondary_ncs || "";
+        if ($("prefNetDefaultSignal")) $("prefNetDefaultSignal").value = p.net_default_signal_report || "59";
+        if ($("prefNetRollSort")) $("prefNetRollSort").value = p.net_roll_call_sort || "checkin_order";
+        if ($("prefNtsStartNum")) $("prefNtsStartNum").value = String(p.nts_start_msg_number || 1);
+        if ($("prefNtsDefPrec")) $("prefNtsDefPrec").value = p.nts_default_precedence || "R";
+        if ($("prefNtsDefHx")) $("prefNtsDefHx").value = p.nts_default_hx || "";
+        if ($("prefNtsDefPrintLayout")) $("prefNtsDefPrintLayout").value = p.nts_default_print_layout || "1up";
         $("prefQrzUser").value = p.qrz_user || "";
         $("prefQrzPass").value = "";
         $("prefQrzPass").placeholder = p.qrz_pass_set
@@ -1069,7 +1079,17 @@
           font_size: Number($("prefFontSize").value),
           callsign_font_size: Number($("prefCallsignSize").value),
           operator_call: $("prefOperatorCall").value.trim().toUpperCase(),
+          operator_name: $("prefOperatorName") ? $("prefOperatorName").value.trim() : "",
+          operator_qth: $("prefOperatorQth") ? $("prefOperatorQth").value.trim() : "",
+          home_grid: $("prefHomeGrid") ? $("prefHomeGrid").value.trim().toUpperCase() : "EM22",
+          lookup_cache_ttl_days: $("prefLookupCacheTtl") ? (Number.parseInt($("prefLookupCacheTtl").value, 10) || 30) : 30,
           default_secondary_ncs: $("prefDefaultSecondaryNcs").value.trim().toUpperCase(),
+          net_default_signal_report: $("prefNetDefaultSignal") ? ($("prefNetDefaultSignal").value.trim() || "59") : "59",
+          net_roll_call_sort: $("prefNetRollSort") ? $("prefNetRollSort").value : "checkin_order",
+          nts_start_msg_number: $("prefNtsStartNum") ? (Number.parseInt($("prefNtsStartNum").value, 10) || 1) : 1,
+          nts_default_precedence: $("prefNtsDefPrec") ? $("prefNtsDefPrec").value : "R",
+          nts_default_hx: $("prefNtsDefHx") ? $("prefNtsDefHx").value.trim().toUpperCase() : "",
+          nts_default_print_layout: $("prefNtsDefPrintLayout") ? $("prefNtsDefPrintLayout").value : "1up",
           qrz_user: $("prefQrzUser").value.trim(),
           clear_qrz_pass: $("prefClearQrzPass").checked,
           nws_county: $("prefNwsCounty").value.trim(),
@@ -1613,6 +1633,7 @@
         $("inRacesId").value = "";
         $("inStatus").value = "ACTIVE";
         $("inSignal").value = "";
+        $("inSignal").placeholder = state.prefs?.net_default_signal_report || "59 / FQ";
         $("inComments").value = "";
         setEntryTraffic(false);
         $("lookupStatus").textContent = "";
@@ -1899,7 +1920,14 @@
       function jumpToNextUncalled() {
         if (!state.activeNet) return;
         const rollSet = state.rollCalled.get(state.activeNet.id) || new Set();
-        const activeRows = (state.activeNet.checkins || []).filter((c) => c.status !== "CHECKED_OUT");
+        const activeRows = [...(state.activeNet.checkins || []).filter((c) => c.status !== "CHECKED_OUT")];
+        const sortOrder = state.prefs?.net_roll_call_sort || "checkin_order";
+        if (sortOrder === "callsign_alpha") {
+          activeRows.sort((a, b) => String(a.callsign || "").localeCompare(String(b.callsign || "")));
+        } else if (sortOrder === "status_priority") {
+          const rank = (c) => (c.has_traffic || c.status === "TRAFFIC" ? 0 : c.status === "LIAISON" ? 1 : 2);
+          activeRows.sort((a, b) => rank(a) - rank(b) || a.id - b.id);
+        }
         const nextStation = activeRows.find((c) => !rollSet.has(c.id));
         if (!nextStation) {
           toast("All active stations have been called in this round!", "success");
@@ -3425,10 +3453,10 @@
         $("rgId").value = isEdit ? String(rg.id) : "";
         $("rgModalTitle").textContent = isEdit ? `Edit ARRL Radiogram NR ${rg.msg_number}` : "New ARRL Radiogram";
         $("rgNumber").value = rg ? (rg.msg_number || "") : "";
-        $("rgPrecedence").value = rg ? (rg.precedence || "R") : "R";
-        $("rgHx").value = rg ? (rg.hx || "") : "";
+        $("rgPrecedence").value = rg ? (rg.precedence || state.prefs?.nts_default_precedence || "R") : (state.prefs?.nts_default_precedence || "R");
+        $("rgHx").value = rg ? (rg.hx ?? (state.prefs?.nts_default_hx || "")) : (state.prefs?.nts_default_hx || "");
         $("rgOrigin").value = rg ? (rg.station_of_origin || "") : (state.config.operator_call || "W5CDN");
-        $("rgPlace").value = rg ? (rg.place_of_origin || "") : "";
+        $("rgPlace").value = rg ? (rg.place_of_origin || "") : (state.prefs?.operator_qth || "");
         $("rgTimeFiled").value = rg ? (rg.time_filed || "") : currentUtcCompact();
         $("rgDateFiled").value = rg ? (rg.date_filed || "") : currentUtcDateShort();
         $("rgToName").value = rg ? (rg.to_name || "") : "";

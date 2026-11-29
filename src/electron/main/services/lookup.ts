@@ -3,7 +3,7 @@ import { APP_VERSION } from "../../shared/defaults";
 import { baseCallsign, normalizeCallsign, utcNowIso } from "../../shared/sanitize";
 import type { OperatorRecord } from "../../shared/types";
 import { NetLoggerDb } from "../db";
-import { getEffectiveQrzCredentials } from "./preferences";
+import { getEffectiveQrzCredentials, getPreferences } from "./preferences";
 
 export { assertSafeXml, extractXmlTag };
 
@@ -149,8 +149,9 @@ export class CallsignLookupService {
     const cached = cachedRow ? NetLoggerDb.mapOperator(cachedRow) : null;
 
     if (cached && !refresh) {
+      const ttlDays = getPreferences(db).lookup_cache_ttl_days || 30;
       const ageMs = Date.now() - Date.parse(cached.cached_at || "");
-      if (Number.isFinite(ageMs) && ageMs < CACHE_TTL_MS && (cached.name || cached.qth)) {
+      if (Number.isFinite(ageMs) && ageMs < ttlDays * 24 * 3600 * 1000 && (cached.name || cached.qth)) {
         return { ...cached, found: true, from_cache: true };
       }
     }
