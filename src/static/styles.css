@@ -693,6 +693,38 @@ button, input, select, textarea {
   color: var(--text-primary);
 }
 
+.suite-switcher {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: var(--bg-input);
+  border: 1px solid var(--border-strong);
+}
+.suite-switcher-label {
+  font-size: 0.68em;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  padding: 0 2px;
+}
+.suite-app-btn {
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 0.74em;
+  font-weight: 700;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  cursor: pointer;
+}
+.suite-app-btn:hover {
+  border-color: var(--accent-blue);
+  color: var(--accent-blue);
+}
+
 .update-card-highlight {
   border-color: var(--accent-emerald) !important;
   box-shadow: 0 0 0 2px var(--accent-emerald-bg);

@@ -145,6 +145,44 @@ try {
   await page.click('#prefsForm button[type="submit"]');
   await page.locator("#prefsModalBackdrop").waitFor({ state: "hidden", timeout: 5000 });
 
+  // 6. Smart Suite App Switcher verification (0, 1, and 2 installed sibling apps)
+  const emptySuiteRoot = path.join(tmpDir, "empty-suite");
+  fs.mkdirSync(emptySuiteRoot, { recursive: true });
+  router.setSuiteDiscoveryOptions({
+    sharedDir: path.join(tmpDir, "empty-shared"),
+    installRoots: [emptySuiteRoot],
+    workspaceParentDir: emptySuiteRoot,
+    includeDefaultInstallRoots: false,
+  });
+  await page.evaluate(() => window.refreshSuiteAppSwitcher());
+  if (!(await page.evaluate(() => document.getElementById("suiteAppSwitcher").classList.contains("hidden")))) {
+    throw new Error("Suite switcher must be hidden when 0 other apps are installed");
+  }
+
+  // Install ONLY NTS Traffic Manager -> switcher visible and only shows NTS
+  const ntsExe = path.join(emptySuiteRoot, "NTS", "W5CDN NTS Traffic Manager.exe");
+  fs.mkdirSync(path.dirname(ntsExe), { recursive: true });
+  fs.writeFileSync(ntsExe, "binary");
+  await page.evaluate(() => window.refreshSuiteAppSwitcher());
+  const oneAppIds = await page.locator("#suiteAppSwitcher [data-suite-launch]").evaluateAll((els) =>
+    els.map((e) => e.getAttribute("data-suite-launch"))
+  );
+  if (JSON.stringify(oneAppIds) !== JSON.stringify(["NTS"])) {
+    throw new Error(`Expected only ["NTS"] in switcher, got ${JSON.stringify(oneAppIds)}`);
+  }
+
+  // Install RadioPlanner too -> switcher shows both NTS and RadioPlanner
+  const rpExe = path.join(emptySuiteRoot, "RadioPlanner", "W5CDN RadioPlanner.exe");
+  fs.mkdirSync(path.dirname(rpExe), { recursive: true });
+  fs.writeFileSync(rpExe, "binary");
+  await page.evaluate(() => window.refreshSuiteAppSwitcher());
+  const twoAppIds = await page.locator("#suiteAppSwitcher [data-suite-launch]").evaluateAll((els) =>
+    els.map((e) => e.getAttribute("data-suite-launch"))
+  );
+  if (JSON.stringify(twoAppIds) !== JSON.stringify(["NTS", "RadioPlanner"])) {
+    throw new Error(`Expected ["NTS", "RadioPlanner"] in switcher, got ${JSON.stringify(twoAppIds)}`);
+  }
+
   if (pageErrors.length || consoleErrors.length) {
     throw new Error(`Browser errors detected: page=${JSON.stringify(pageErrors)} console=${JSON.stringify(consoleErrors)}`);
   }
