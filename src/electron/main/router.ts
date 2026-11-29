@@ -1,3 +1,12 @@
+import path from "node:path";
+import {
+  type SuiteAppId,
+  type SuiteDiscoveryOptions,
+  detectInstallMode,
+  discoverInstalledSuiteApps,
+  launchInstalledSuiteApp,
+  registerInstalledSuiteApp,
+} from "w5cdn-suite-core";
 import { APP_TITLE, APP_VERSION } from "../shared/defaults";
 import { cleanSingleLine, utcNowIso } from "../shared/sanitize";
 import { ApiError } from "../shared/types";
@@ -105,6 +114,7 @@ export class ApiRouter {
   readonly env: Record<string, string | undefined>;
   readonly updateCheckFn?: () => Promise<Record<string, unknown>>;
   readonly updateApplyFn?: () => Promise<Record<string, unknown>>;
+  private suiteDiscoveryOpts: SuiteDiscoveryOptions;
 
   constructor(
     db: NetLoggerDb,
@@ -114,6 +124,7 @@ export class ApiRouter {
       env?: Record<string, string | undefined>;
       updateCheckFn?: () => Promise<Record<string, unknown>>;
       updateApplyFn?: () => Promise<Record<string, unknown>>;
+      suiteDiscoveryOptions?: Partial<SuiteDiscoveryOptions>;
     }
   ) {
     this.db = db;
@@ -122,6 +133,26 @@ export class ApiRouter {
     this.env = opts?.env || process.env;
     this.updateCheckFn = opts?.updateCheckFn;
     this.updateApplyFn = opts?.updateApplyFn;
+    const projectRoot = path.resolve(__dirname, "..", "..", "..");
+    const sharedDir = path.resolve(db.baseDir, "..", "shared");
+    this.suiteDiscoveryOpts = {
+      currentAppId: "Net-Logger",
+      sharedDir,
+      workspaceParentDir: path.dirname(projectRoot),
+      env: this.env,
+      ...opts?.suiteDiscoveryOptions,
+    };
+    registerInstalledSuiteApp({
+      sharedDir,
+      appId: "Net-Logger",
+      mode: detectInstallMode() === "standalone" ? "packaged" : "source",
+      launchPath: detectInstallMode() === "standalone" ? process.execPath : projectRoot,
+      version: APP_VERSION,
+    });
+  }
+
+  setSuiteDiscoveryOptions(patch: Partial<SuiteDiscoveryOptions>): void {
+    this.suiteDiscoveryOpts = { ...this.suiteDiscoveryOpts, ...patch, currentAppId: "Net-Logger" };
   }
 
   private async maybeAppendSkywarnNwsAlert(netId: number, netType: string, netName: string): Promise<void> {
@@ -161,6 +192,15 @@ export class ApiRouter {
       }
       if (method === "GET" && pathname === "/api/health") {
         return jsonResp({ ok: true, version: APP_VERSION });
+      }
+      if (method === "GET" && pathname === "/api/suite/apps") {
+        return jsonResp(discoverInstalledSuiteApps(this.suiteDiscoveryOpts));
+      }
+      if (method === "POST" && pathname === "/api/suite/launch") {
+        const b = parseJsonBody(req.body);
+        const targetId = cleanSingleLine(b.app_id, 40) as SuiteAppId;
+        const res = launchInstalledSuiteApp(targetId, this.suiteDiscoveryOpts);
+        return jsonResp(res, res.ok ? 200 : 400);
       }
       if (method === "GET" && pathname === "/api/config") {
         const prefs = getPreferences(this.db, this.env);
