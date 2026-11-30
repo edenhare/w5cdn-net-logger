@@ -1,5 +1,5 @@
 /**
- * @file vitest.config.ts — Module vitest.config.ts for the W5CDN Amateur Radio Desktop Suite.
+ * @file vitest.config.mjs — Vitest test runner and V8 code coverage configuration.
  * @project W5CDN Net Logger (w5cdn-net-logger)
  * @author Eden Blackfoot-Hare (Eden Hare), W5CDN
  * @copyright Copyright (C) 2026 Eden Blackfoot-Hare (Eden Hare), W5CDN. All rights reserved.
