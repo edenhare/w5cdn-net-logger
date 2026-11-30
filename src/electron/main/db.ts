@@ -1,3 +1,22 @@
+/**
+ * @file src/electron/main/db.ts — SQLite (sql.js) persistence engine for net sessions, check-ins, operator roster, scripts, and ARRL radiograms.
+ * @project W5CDN Net Logger (w5cdn-net-logger)
+ * @author Eden Blackfoot-Hare (Eden Hare), W5CDN
+ * @copyright Copyright (C) 2026 Eden Blackfoot-Hare (Eden Hare), W5CDN. All rights reserved.
+ * @license GPL-3.0-only
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, version 3 of the License.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program. If not, see <https://www.gnu.org/licenses/>.
+ */
 import fs from "node:fs";
 import path from "node:path";
 import initSqlJs, { type Database, type SqlValue } from "sql.js";
@@ -118,6 +137,9 @@ CREATE INDEX IF NOT EXISTS idx_nets_started_at ON nets(started_at DESC);
 CREATE INDEX IF NOT EXISTS idx_radiograms_net_id ON radiograms(net_id);
 `;
 
+/**
+ * Encapsulates net logger DB state, persistence, and domain operations.
+ */
 export class NetLoggerDb {
   private db!: Database;
   readonly dbPath: string;
@@ -128,6 +150,11 @@ export class NetLoggerDb {
     this.baseDir = baseDir;
   }
 
+  /**
+   * Opens asynchronously.
+   * @param dbPath — DB path input parameter.
+   * @param baseDir — base dir input parameter.
+   */
   static async open(dbPath: string, baseDir?: string): Promise<NetLoggerDb> {
     const resolvedDb = path.resolve(dbPath);
     const resolvedBase = path.resolve(baseDir || path.dirname(resolvedDb));
@@ -143,11 +170,18 @@ export class NetLoggerDb {
     return instance;
   }
 
+  /**
+   * Gets table columns.
+   * @param table — table input parameter.
+   */
   private getTableColumns(table: string): Set<string> {
     const rows = this.queryAll<{ name: string }>(`PRAGMA table_info(${table})`);
     return new Set(rows.map((r) => String(r.name)));
   }
 
+  /**
+   * Inits and migrate.
+   */
   initAndMigrate(): void {
     this.db.run("PRAGMA foreign_keys = ON;");
     this.db.run(SCHEMA_SQL);
@@ -203,6 +237,9 @@ export class NetLoggerDb {
     }
   }
 
+  /**
+   * Handles persist.
+   */
   persist(): void {
     fs.mkdirSync(path.dirname(this.dbPath), { recursive: true });
     const tmpPath = `${this.dbPath}.tmp`;
@@ -217,15 +254,25 @@ export class NetLoggerDb {
     }
   }
 
+  /**
+   * Closes.
+   */
   close(): void {
     this.persist();
     this.db.close();
   }
 
+  /**
+   * Exports bytes.
+   */
   exportBytes(): Uint8Array {
     return this.db.export();
   }
 
+  /**
+   * Handles replace from bytes asynchronously.
+   * @param bytes — bytes input parameter.
+   */
   async replaceFromBytes(bytes: Uint8Array): Promise<void> {
     const SQL = await initSqlJs();
     const candidate = new SQL.Database(bytes);
@@ -242,6 +289,11 @@ export class NetLoggerDb {
     }
   }
 
+  /**
+   * Handles run.
+   * @param sql — SQL input parameter.
+   * @param params — params input parameter.
+   */
   run(sql: string, params: SqlValue[] = []): void {
     this.db.run(sql, params);
   }
@@ -262,16 +314,25 @@ export class NetLoggerDb {
     return rows.length ? rows[0] : null;
   }
 
+  /**
+   * Handles last insert row ID.
+   */
   lastInsertRowId(): number {
     const row = this.queryOne<{ id: number }>("SELECT last_insert_rowid() AS id");
     return Number(row?.id || 0);
   }
 
+  /**
+   * Handles changes.
+   */
   changes(): number {
     const row = this.queryOne<{ n: number }>("SELECT changes() AS n");
     return Number(row?.n || 0);
   }
 
+  /**
+   * Gets stored settings.
+   */
   getStoredSettings(): Record<string, string> {
     const rows = this.queryAll<{ key: string; value: string }>("SELECT key, value FROM settings");
     return Object.fromEntries(rows.map((r) => [String(r.key), String(r.value)]));
@@ -284,6 +345,10 @@ export class NetLoggerDb {
     );
   }
 
+  /**
+   * Handles map net.
+   * @param row — row input parameter.
+   */
   static mapNet(row: Record<string, unknown>): NetRecord {
     return {
       id: Number(row.id),
@@ -301,6 +366,10 @@ export class NetLoggerDb {
     };
   }
 
+  /**
+   * Handles map checkin.
+   * @param row — row input parameter.
+   */
   static mapCheckin(row: Record<string, unknown>): CheckinRecord {
     return {
       id: Number(row.id),
@@ -324,6 +393,10 @@ export class NetLoggerDb {
     };
   }
 
+  /**
+   * Handles map operator.
+   * @param row — row input parameter.
+   */
   static mapOperator(row: Record<string, unknown>): OperatorRecord {
     return {
       callsign: String(row.callsign || ""),
@@ -346,6 +419,10 @@ export class NetLoggerDb {
     };
   }
 
+  /**
+   * Handles map script.
+   * @param row — row input parameter.
+   */
   static mapScript(row: Record<string, unknown>): ScriptRecord {
     return {
       id: Number(row.id),
@@ -357,6 +434,10 @@ export class NetLoggerDb {
     };
   }
 
+  /**
+   * Handles map radiogram.
+   * @param row — row input parameter.
+   */
   static mapRadiogram(row: Record<string, unknown>): RadiogramRecord {
     return {
       id: Number(row.id),

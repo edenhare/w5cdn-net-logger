@@ -1,3 +1,22 @@
+/**
+ * @file src/electron/main/services/radiograms.ts — ARRL NTS Radiogram CRUD, shared folder sync, NTS monthly history, and Monthly Net Report generator.
+ * @project W5CDN Net Logger (w5cdn-net-logger)
+ * @author Eden Blackfoot-Hare (Eden Hare), W5CDN
+ * @copyright Copyright (C) 2026 Eden Blackfoot-Hare (Eden Hare), W5CDN. All rights reserved.
+ * @license GPL-3.0-only
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, version 3 of the License.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program. If not, see <https://www.gnu.org/licenses/>.
+ */
 import fs from "node:fs";
 import path from "node:path";
 import { computeArrlCheck as coreComputeArrlCheck, normalizeArrlHx } from "w5cdn-suite-core";
@@ -5,6 +24,9 @@ import { VALID_RADIOGRAM_PRECEDENCES, VALID_RADIOGRAM_STATUSES } from "../../sha
 import { cleanSingleLine, safeChildPath, utcNowIso } from "../../shared/sanitize";
 import {
   ApiError,
+  type MonthlyNetReportPreviewResponse,
+  type NtsHistoryMonthBucket,
+  type NtsHistoryResponse,
   type RadiogramPrecedence,
   type RadiogramRecord,
   type RadiogramStatus,
@@ -15,6 +37,10 @@ import { getOperatorCall, getPreferences, getRadiogramsDir } from "./preferences
 
 export { normalizeArrlHx };
 
+/**
+ * Computes ARRL check.
+ * @param messageText — message text input parameter.
+ */
 export function computeArrlCheck(messageText: string): [number, string] {
   const res = coreComputeArrlCheck(messageText);
   return [res.count, res.label];
@@ -24,6 +50,11 @@ const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
 const MONTH_NAMES = ["JANUARY", "FEBRUARY", "MARCH", "APRIL", "MAY", "JUNE", "JULY", "AUGUST", "SEPTEMBER", "OCTOBER", "NOVEMBER", "DECEMBER"];
 const MONTH_SHORT = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
 
+/**
+ * Formats radiogram text.
+ * @param rg — rg input parameter.
+ * @param defaultCall — default call input parameter.
+ */
 export function formatRadiogramText(rg: RadiogramRecord, defaultCall = "W5CDN"): string {
   const hxNorm = normalizeArrlHx(rg.hx || "");
   const preamble = [
@@ -57,6 +88,11 @@ export function formatRadiogramText(rg: RadiogramRecord, defaultCall = "W5CDN"):
   return `${lines.join("\n")}\n`.toUpperCase();
 }
 
+/**
+ * Writes radiogram file.
+ * @param db — DB input parameter.
+ * @param rg — rg input parameter.
+ */
 function writeRadiogramFile(db: NetLoggerDb, rg: RadiogramRecord): string {
   const dir = getRadiogramsDir(db);
   fs.mkdirSync(dir, { recursive: true });
@@ -69,6 +105,10 @@ function writeRadiogramFile(db: NetLoggerDb, rg: RadiogramRecord): string {
   return target;
 }
 
+/**
+ * Handles next radiogram number.
+ * @param db — DB input parameter.
+ */
 function nextRadiogramNumber(db: NetLoggerDb): string {
   const rows = db.queryAll<{ msg_number: string }>("SELECT msg_number FROM radiograms");
   const startNum = Math.max(1, getPreferences(db).nts_start_msg_number || 1);
@@ -81,22 +121,40 @@ function nextRadiogramNumber(db: NetLoggerDb): string {
   return String(maxNum + 1);
 }
 
+/**
+ * Handles current UTC month.
+ * @param now — now input parameter.
+ */
 export function currentUtcMonth(now: Date = new Date()): string {
   return `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, "0")}`;
 }
 
+/**
+ * Handles previous UTC month.
+ * @param now — now input parameter.
+ */
 export function previousUtcMonth(now: Date = new Date()): string {
   const yr = now.getUTCMonth() === 0 ? now.getUTCFullYear() - 1 : now.getUTCFullYear();
   const mo = now.getUTCMonth() === 0 ? 12 : now.getUTCMonth();
   return `${yr}-${String(mo).padStart(2, "0")}`;
 }
 
+/**
+ * Formats month label.
+ * @param ym — ym input parameter.
+ */
 function formatMonthLabel(ym: string): string {
   if (!MONTH_RE.test(ym)) return ym;
   const [y, m] = ym.split("-");
   return `${MONTH_NAMES[Number.parseInt(m, 10) - 1]} ${y}`;
 }
 
+/**
+ * Lists radiograms.
+ * @param db — DB input parameter.
+ * @param netId — net ID input parameter.
+ * @param status — status input parameter.
+ */
 export function listRadiograms(db: NetLoggerDb, netId?: number | null, status = ""): RadiogramRecord[] {
   let sql = "SELECT * FROM radiograms WHERE 1=1";
   const params: Array<string | number> = [];
@@ -112,12 +170,22 @@ export function listRadiograms(db: NetLoggerDb, netId?: number | null, status = 
   return db.queryAll(sql, params).map(NetLoggerDb.mapRadiogram);
 }
 
+/**
+ * Gets radiogram.
+ * @param db — DB input parameter.
+ * @param id — ID input parameter.
+ */
 export function getRadiogram(db: NetLoggerDb, id: number): RadiogramRecord {
   const row = db.queryOne("SELECT * FROM radiograms WHERE id = ?", [id]);
   if (!row) throw new ApiError(404, "Radiogram not found");
   return NetLoggerDb.mapRadiogram(row);
 }
 
+/**
+ * Creates radiogram.
+ * @param db — DB input parameter.
+ * @param payload — payload input parameter.
+ */
 export function createRadiogram(db: NetLoggerDb, payload: Record<string, unknown>): RadiogramRecord {
   const now = utcNowIso();
   const dt = new Date();
@@ -180,6 +248,12 @@ export function createRadiogram(db: NetLoggerDb, payload: Record<string, unknown
   return getRadiogram(db, id);
 }
 
+/**
+ * Updates radiogram.
+ * @param db — DB input parameter.
+ * @param id — ID input parameter.
+ * @param payload — payload input parameter.
+ */
 export function updateRadiogram(db: NetLoggerDb, id: number, payload: Record<string, unknown>): RadiogramRecord {
   const existing = getRadiogram(db, id);
   const now = utcNowIso();
@@ -243,10 +317,20 @@ export function updateRadiogram(db: NetLoggerDb, id: number, payload: Record<str
   return getRadiogram(db, id);
 }
 
+/**
+ * Cancels radiogram.
+ * @param db — DB input parameter.
+ * @param id — ID input parameter.
+ */
 export function cancelRadiogram(db: NetLoggerDb, id: number): RadiogramRecord {
   return updateRadiogram(db, id, { status: "CANCELLED" });
 }
 
+/**
+ * Deletes radiogram.
+ * @param db — DB input parameter.
+ * @param id — ID input parameter.
+ */
 export function deleteRadiogram(db: NetLoggerDb, id: number): void {
   const existing = getRadiogram(db, id);
   const rgDir = path.resolve(getRadiogramsDir(db));
@@ -264,6 +348,11 @@ export function deleteRadiogram(db: NetLoggerDb, id: number): void {
   db.persist();
 }
 
+/**
+ * Computes monthly operator hours.
+ * @param db — DB input parameter.
+ * @param month — month input parameter.
+ */
 export function computeMonthlyOperatorHours(db: NetLoggerDb, month: string): number {
   const netRows = db.queryAll("SELECT id, started_at, ended_at FROM nets WHERE started_at LIKE ?", [`${month}%`]);
   let total = 0;
@@ -284,7 +373,13 @@ export function computeMonthlyOperatorHours(db: NetLoggerDb, month: string): num
   return Math.round(total * 100) / 100;
 }
 
-export function getNtsHistory(db: NetLoggerDb, status = "", query = ""): Record<string, unknown> {
+/**
+ * Gets NTS history.
+ * @param db — DB input parameter.
+ * @param status — status input parameter.
+ * @param query — query input parameter.
+ */
+export function getNtsHistory(db: NetLoggerDb, status = "", query = ""): NtsHistoryResponse {
   const nowMonth = currentUtcMonth();
   const statusFilter = status.trim().toUpperCase();
   const searchQ = query.trim().toUpperCase();
@@ -306,7 +401,7 @@ export function getNtsHistory(db: NetLoggerDb, status = "", query = ""): Record<
     if (MONTH_RE.test(m)) checkinsByMonth.set(m, (checkinsByMonth.get(m) || 0) + 1);
   }
 
-  const grouped = new Map<string, Record<string, unknown>>();
+  const grouped = new Map<string, Omit<NtsHistoryMonthBucket, "operator_hours">>();
   let totalRegular = 0;
   let totalReports = 0;
   let totalCancelled = 0;
@@ -383,7 +478,12 @@ export function getNtsHistory(db: NetLoggerDb, status = "", query = ""): Record<
   };
 }
 
-export function buildMonthlyReportPreview(db: NetLoggerDb, rawMonth = ""): Record<string, unknown> {
+/**
+ * Builds monthly report preview.
+ * @param db — DB input parameter.
+ * @param rawMonth — raw month input parameter.
+ */
+export function buildMonthlyReportPreview(db: NetLoggerDb, rawMonth = ""): MonthlyNetReportPreviewResponse {
   const month = rawMonth.trim() || previousUtcMonth();
   if (!MONTH_RE.test(month)) throw new ApiError(422, "Month must be in YYYY-MM format");
   const nowMonth = currentUtcMonth();
@@ -395,21 +495,36 @@ export function buildMonthlyReportPreview(db: NetLoggerDb, rawMonth = ""): Recor
   const rgRows = db
     .queryAll("SELECT * FROM radiograms WHERE is_net_report = 0 AND created_at LIKE ?", [`${month}%`])
     .map(NetLoggerDb.mapRadiogram);
+  const existingRow = db.queryOne(
+    "SELECT * FROM radiograms WHERE is_net_report = 1 AND report_month = ? ORDER BY id DESC LIMIT 1",
+    [month]
+  );
+  const existingReport = existingRow ? NetLoggerDb.mapRadiogram(existingRow) : null;
   const trafficHandled = rgRows.filter((r) => r.status !== "CANCELLED").length;
+  const cancelledCount = rgRows.filter((r) => r.status === "CANCELLED").length;
   const opHours = computeMonthlyOperatorHours(db, month);
   const label = formatMonthLabel(month);
   const suggested = `${label} NET REPORT X ${netRows.length} SESSIONS X ${ciRows.length} CHECKINS X ${trafficHandled} TRAFFIC X ${opHours.toFixed(1)} OPERATOR HOURS`;
   const [checkCount, checkText] = computeArrlCheck(suggested);
+  const monthCompleted = month < nowMonth;
 
   return {
     month,
     month_label: label,
     current_month: nowMonth,
-    can_finalize: month < nowMonth,
+    month_completed: monthCompleted,
+    can_finalize: monthCompleted,
+    can_save_report: monthCompleted,
     sessions_count: netRows.length,
     checkins_count: ciRows.length,
     traffic_count: trafficHandled,
+    radiograms_count: trafficHandled,
+    cancelled_radiograms_count: cancelledCount,
     operator_hours: opHours,
+    existing_report: existingReport,
+    validation_warnings: monthCompleted
+      ? []
+      : [`Month ${month} is still in progress (current UTC month: ${nowMonth}).`],
     suggested_msg_number: nextRadiogramNumber(db),
     suggested_message_text: suggested,
     suggested_check_count: checkCount,
@@ -418,6 +533,11 @@ export function buildMonthlyReportPreview(db: NetLoggerDb, rawMonth = ""): Recor
   };
 }
 
+/**
+ * Creates monthly net report.
+ * @param db — DB input parameter.
+ * @param payload — payload input parameter.
+ */
 export function createMonthlyNetReport(db: NetLoggerDb, payload: Record<string, unknown>): RadiogramRecord {
   if (!payload.validated) {
     throw new ApiError(422, "Monthly Net Report must be explicitly validated before saving.");
@@ -444,6 +564,11 @@ export function createMonthlyNetReport(db: NetLoggerDb, payload: Record<string, 
   return getRadiogram(db, created.id);
 }
 
+/**
+ * Exports net radiograms text.
+ * @param db — DB input parameter.
+ * @param netId — net ID input parameter.
+ */
 export function exportNetRadiogramsText(db: NetLoggerDb, netId: number): string {
   const rgs = listRadiograms(db, netId);
   const defaultCall = getOperatorCall(db);

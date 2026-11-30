@@ -1,3 +1,22 @@
+/**
+ * @file src/electron/main/services/digital.ts — Packet BBS and Winlink digital delivery service for radiograms and net activity reports.
+ * @project W5CDN Net Logger (w5cdn-net-logger)
+ * @author Eden Blackfoot-Hare (Eden Hare), W5CDN
+ * @copyright Copyright (C) 2026 Eden Blackfoot-Hare (Eden Hare), W5CDN. All rights reserved.
+ * @license GPL-3.0-only
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, version 3 of the License.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program. If not, see <https://www.gnu.org/licenses/>.
+ */
 import fs from "node:fs";
 import { TelnetSession, buildNtsBbsSubject, sanitizeHttpUrl } from "w5cdn-suite-core";
 import { cleanSingleLine, safeChildPath, utcNowIso } from "../../shared/sanitize";
@@ -6,6 +25,10 @@ import type { NetLoggerDb } from "../db";
 import { getDigitalOutboxDir, getEffectiveBpqPassword, getPreferences } from "./preferences";
 import { formatRadiogramText, updateRadiogram } from "./radiograms";
 
+/**
+ * Builds radiogram BBS subject.
+ * @param rg — rg input parameter.
+ */
 export function buildRadiogramBbsSubject(rg: RadiogramRecord): string {
   return buildNtsBbsSubject(rg);
 }
@@ -125,6 +148,11 @@ async function submitViaBpqTelnet(
   }
 }
 
+/**
+ * Gets radiogram digital info.
+ * @param db — DB input parameter.
+ * @param rg — rg input parameter.
+ */
 export function getRadiogramDigitalInfo(db: NetLoggerDb, rg: RadiogramRecord): Record<string, unknown> {
   const prefs = getPreferences(db);
   const dr = prefs.digital_routing;

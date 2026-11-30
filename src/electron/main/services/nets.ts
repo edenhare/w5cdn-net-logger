@@ -1,3 +1,22 @@
+/**
+ * @file src/electron/main/services/nets.ts — Net session lifecycle service: start, clone, NCS handoff, close/reopen, and station check-in CRUD.
+ * @project W5CDN Net Logger (w5cdn-net-logger)
+ * @author Eden Blackfoot-Hare (Eden Hare), W5CDN
+ * @copyright Copyright (C) 2026 Eden Blackfoot-Hare (Eden Hare), W5CDN. All rights reserved.
+ * @license GPL-3.0-only
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, version 3 of the License.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program. If not, see <https://www.gnu.org/licenses/>.
+ */
 import { VALID_CHECKIN_STATUSES } from "../../shared/defaults";
 import {
   cleanSingleLine,
@@ -14,6 +33,10 @@ import {
 import { NetLoggerDb } from "../db";
 import { getOperatorCall } from "./preferences";
 
+/**
+ * Parses ISO UTC.
+ * @param raw — raw input parameter.
+ */
 export function parseIsoUtc(raw: string | null | undefined): Date | null {
   if (!raw) return null;
   const ms = Date.parse(raw);
@@ -38,6 +61,10 @@ export function computeOperatorHours(
   return Math.round((totalSec / 3600) * 100) / 100;
 }
 
+/**
+ * Lists nets.
+ * @param db — DB input parameter.
+ */
 export function listNets(db: NetLoggerDb): NetRecord[] {
   const rows = db.queryAll(
     `SELECT n.*,
@@ -59,6 +86,11 @@ export function listNets(db: NetLoggerDb): NetRecord[] {
   }));
 }
 
+/**
+ * Gets net detail.
+ * @param db — DB input parameter.
+ * @param netId — net ID input parameter.
+ */
 export function getNetDetail(db: NetLoggerDb, netId: number): NetRecord {
   const row = db.queryOne("SELECT * FROM nets WHERE id = ?", [netId]);
   if (!row) throw new ApiError(404, "Net not found");
@@ -207,6 +239,12 @@ export function createNet(
   return getNetDetail(db, netId);
 }
 
+/**
+ * Updates net.
+ * @param db — DB input parameter.
+ * @param netId — net ID input parameter.
+ * @param payload — payload input parameter.
+ */
 export function updateNet(db: NetLoggerDb, netId: number, payload: Record<string, unknown>): NetRecord {
   const existingRow = db.queryOne("SELECT * FROM nets WHERE id = ?", [netId]);
   if (!existingRow) throw new ApiError(404, "Net not found");
@@ -247,6 +285,11 @@ export function updateNet(db: NetLoggerDb, netId: number, payload: Record<string
   return getNetDetail(db, netId);
 }
 
+/**
+ * Closes net.
+ * @param db — DB input parameter.
+ * @param netId — net ID input parameter.
+ */
 export function closeNet(db: NetLoggerDb, netId: number): NetRecord {
   const row = db.queryOne("SELECT id, ended_at FROM nets WHERE id = ?", [netId]);
   if (!row) throw new ApiError(404, "Net not found");
@@ -257,6 +300,11 @@ export function closeNet(db: NetLoggerDb, netId: number): NetRecord {
   return getNetDetail(db, netId);
 }
 
+/**
+ * Reopens net.
+ * @param db — DB input parameter.
+ * @param netId — net ID input parameter.
+ */
 export function reopenNet(db: NetLoggerDb, netId: number): NetRecord {
   const row = db.queryOne("SELECT id FROM nets WHERE id = ?", [netId]);
   if (!row) throw new ApiError(404, "Net not found");
@@ -265,6 +313,12 @@ export function reopenNet(db: NetLoggerDb, netId: number): NetRecord {
   return getNetDetail(db, netId);
 }
 
+/**
+ * Handoffs net.
+ * @param db — DB input parameter.
+ * @param netId — net ID input parameter.
+ * @param payload — payload input parameter.
+ */
 export function handoffNet(db: NetLoggerDb, netId: number, payload: Record<string, unknown>): NetRecord {
   const row = db.queryOne("SELECT * FROM nets WHERE id = ?", [netId]);
   if (!row) throw new ApiError(404, "Net not found");
@@ -354,6 +408,11 @@ export function cloneNet(
   );
 }
 
+/**
+ * Deletes net.
+ * @param db — DB input parameter.
+ * @param netId — net ID input parameter.
+ */
 export function deleteNet(db: NetLoggerDb, netId: number): void {
   db.run("DELETE FROM nets WHERE id = ?", [netId]);
   if (db.changes() === 0) throw new ApiError(404, "Net not found");
@@ -419,6 +478,11 @@ export function createCheckin(
   return NetLoggerDb.mapCheckin(db.queryOne("SELECT * FROM checkins WHERE id = ?", [ciId])!);
 }
 
+/**
+ * Marks checkin heard.
+ * @param db — DB input parameter.
+ * @param checkinId — checkin ID input parameter.
+ */
 export function markCheckinHeard(db: NetLoggerDb, checkinId: number): CheckinRecord {
   const row = db.queryOne("SELECT id FROM checkins WHERE id = ?", [checkinId]);
   if (!row) throw new ApiError(404, "Check-in not found");
@@ -503,6 +567,11 @@ export function updateCheckin(
   return NetLoggerDb.mapCheckin(db.queryOne("SELECT * FROM checkins WHERE id = ?", [checkinId])!);
 }
 
+/**
+ * Deletes checkin.
+ * @param db — DB input parameter.
+ * @param checkinId — checkin ID input parameter.
+ */
 export function deleteCheckin(db: NetLoggerDb, checkinId: number): void {
   db.run("DELETE FROM checkins WHERE id = ?", [checkinId]);
   if (db.changes() === 0) throw new ApiError(404, "Check-in not found");

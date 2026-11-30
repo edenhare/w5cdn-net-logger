@@ -1,3 +1,22 @@
+/**
+ * @file scripts/bump-version.mjs — Build, packaging, or maintenance automation script (bump-version.mjs).
+ * @project W5CDN Net Logger (w5cdn-net-logger)
+ * @author Eden Blackfoot-Hare (Eden Hare), W5CDN
+ * @copyright Copyright (C) 2026 Eden Blackfoot-Hare (Eden Hare), W5CDN. All rights reserved.
+ * @license GPL-3.0-only
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, version 3 of the License.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program. If not, see <https://www.gnu.org/licenses/>.
+ */
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -12,6 +31,10 @@ const APP_JS_STATE_RE = /(config:\s*\{[^}\n]*\bversion:\s*")(\d+\.\d+\.\d+)(")/;
 const APP_JS_FALLBACK_RE = /(state\.config\?\.version\s*\|\|\s*")(\d+\.\d+\.\d+)(")/;
 const INDEX_HTML_PILL_RE = /(<span\s+class="pill"\s+id="updateVersionPill">v)(\d+\.\d+\.\d+)(<\/span>)/;
 
+/**
+ * Parses semver.
+ * @param raw — raw input parameter.
+ */
 export function parseSemver(raw) {
   const cleaned = String(raw || "").trim().replace(/^[vV]/, "");
   const m = SEMVER_RE.exec(cleaned);
@@ -19,6 +42,11 @@ export function parseSemver(raw) {
   return [Number(m[1]), Number(m[2]), Number(m[3])];
 }
 
+/**
+ * Computes next version.
+ * @param current — current input parameter.
+ * @param bump — bump input parameter.
+ */
 export function computeNextVersion(current, bump) {
   const [maj, min, pat] = parseSemver(current);
   if (bump === "major") return `${maj + 1}.0.0`;
@@ -27,6 +55,10 @@ export function computeNextVersion(current, bump) {
   throw new Error(`Unsupported bump kind: ${bump}`);
 }
 
+/**
+ * Handles version targets.
+ * @param rootDir — root dir input parameter.
+ */
 function versionTargets(rootDir) {
   return [
     { file: path.join(rootDir, "package.json"), rules: [["package.json version", PKG_VER_RE]] },
@@ -42,6 +74,10 @@ function versionTargets(rootDir) {
   ];
 }
 
+/**
+ * Reads versions.
+ * @param rootDir — root dir input parameter.
+ */
 export function readVersions(rootDir = ROOT_DIR) {
   const found = {};
   for (const target of versionTargets(rootDir)) {
@@ -61,6 +97,10 @@ export function readVersions(rootDir = ROOT_DIR) {
   return found;
 }
 
+/**
+ * Checks versions consistent.
+ * @param rootDir — root dir input parameter.
+ */
 export function checkVersionsConsistent(rootDir = ROOT_DIR) {
   const versions = readVersions(rootDir);
   const unique = new Set(Object.values(versions));
@@ -73,6 +113,11 @@ export function checkVersionsConsistent(rootDir = ROOT_DIR) {
   return [...unique][0];
 }
 
+/**
+ * Applys version.
+ * @param newVersion — new version input parameter.
+ * @param rootDir — root dir input parameter.
+ */
 export function applyVersion(newVersion, rootDir = ROOT_DIR, { dryRun = false } = {}) {
   const [maj, min, pat] = parseSemver(newVersion);
   const canonical = `${maj}.${min}.${pat}`;
@@ -115,6 +160,10 @@ export function applyVersion(newVersion, rootDir = ROOT_DIR, { dryRun = false } 
   return updated;
 }
 
+/**
+ * Handles main.
+ * @param argv — argv input parameter.
+ */
 function main(argv) {
   const args = argv.slice(2);
   const dryRun = args.includes("--dry-run");

@@ -1,3 +1,22 @@
+/**
+ * @file scripts/ensure-electron.mjs — Build, packaging, or maintenance automation script (ensure-electron.mjs).
+ * @project W5CDN Net Logger (w5cdn-net-logger)
+ * @author Eden Blackfoot-Hare (Eden Hare), W5CDN
+ * @copyright Copyright (C) 2026 Eden Blackfoot-Hare (Eden Hare), W5CDN. All rights reserved.
+ * @license GPL-3.0-only
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, version 3 of the License.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program. If not, see <https://www.gnu.org/licenses/>.
+ */
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -16,6 +35,10 @@ const exePath = path.join(distDir, exeName);
 const requiredCompanion =
   process.platform === "win32" ? path.join(distDir, "ffmpeg.dll") : exePath;
 
+/**
+ * Handles can run electron.
+ * @param binPath — bin path input parameter.
+ */
 function canRunElectron(binPath) {
   if (!fs.existsSync(binPath)) return false;
   try {

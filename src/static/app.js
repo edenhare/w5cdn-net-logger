@@ -1,3 +1,22 @@
+/**
+ * @file src/static/app.js — Cockpit UI renderer controller managing the 5-zone dockable workspace, modals, tables, and live telemetry.
+ * @project W5CDN Net Logger (w5cdn-net-logger)
+ * @author Eden Blackfoot-Hare (Eden Hare), W5CDN
+ * @copyright Copyright (C) 2026 Eden Blackfoot-Hare (Eden Hare), W5CDN. All rights reserved.
+ * @license GPL-3.0-only
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, version 3 of the License.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program. If not, see <https://www.gnu.org/licenses/>.
+ */
 (() => {
       "use strict";
 
@@ -95,6 +114,11 @@
 
       const VALID_DOCK_POSITIONS = ["left", "right", "top", "bottom"];
 
+      /**
+       * Sanitizes panel layout.
+       * @param raw — raw input parameter.
+       * @param fallbackScriptPos — fallback script pos input parameter.
+       */
       function sanitizePanelLayout(raw, fallbackScriptPos = "right") {
         const src = (raw && typeof raw === "object") ? raw : {};
         const out = {};
@@ -195,6 +219,10 @@
         });
       }
 
+      /**
+       * Applys panel layout.
+       * @param layout — layout input parameter.
+       */
       function applyPanelLayout(layout) {
         const clean = sanitizePanelLayout(layout, state.prefs.script_panel_position || "right");
 
@@ -255,6 +283,11 @@
       let panelLayoutSaveSeq = 0;
       let panelLayoutSavePromise = Promise.resolve();
 
+      /**
+       * Saves panel layout asynchronously.
+       * @param nextLayout — next layout input parameter.
+       * @param quiet — quiet input parameter.
+       */
       async function savePanelLayout(nextLayout, quiet = true) {
         const saveSeq = ++panelLayoutSaveSeq;
         const prev = sanitizePanelLayout(state.prefs.panel_layout);
@@ -308,6 +341,11 @@
         await panelLayoutSavePromise;
       }
 
+      /**
+       * Toggles panel.
+       * @param panelKey — panel key input parameter.
+       * @param forceVisible — force visible input parameter.
+       */
       function togglePanel(panelKey, forceVisible = null) {
         const next = sanitizePanelLayout(state.prefs.panel_layout);
         if (!next[panelKey]) return;
@@ -321,6 +359,12 @@
         }
       }
 
+      /**
+       * Handles move panel.
+       * @param panelKey — panel key input parameter.
+       * @param position — position input parameter.
+       * @param ensureVisible — ensure visible input parameter.
+       */
       function movePanel(panelKey, position, ensureVisible = false) {
         if (!VALID_DOCK_POSITIONS.includes(position)) return;
         const next = sanitizePanelLayout(state.prefs.panel_layout);
@@ -333,12 +377,20 @@
         savePanelLayout(next, true);
       }
 
+      /**
+       * Applys layout preset.
+       * @param presetName — preset name input parameter.
+       */
       function applyLayoutPreset(presetName) {
         const preset = LAYOUT_PRESETS[presetName];
         if (!preset) return;
         savePanelLayout(preset, false);
       }
 
+      /**
+       * Applys visual prefs.
+       * @param p — p input parameter.
+       */
       function applyVisualPrefs(p) {
         const root = document.documentElement;
         root.setAttribute("data-theme", p.theme || "shack-dark");
@@ -356,6 +408,10 @@
         }
       }
 
+      /**
+       * Applys saved prefs.
+       * @param prefs — prefs input parameter.
+       */
       function applySavedPrefs(prefs) {
         const nextLayout = sanitizePanelLayout(
           prefs.panel_layout || state.prefs.panel_layout,
@@ -405,6 +461,9 @@
       }
 
       let rgAutoSyncTimer = null;
+      /**
+       * Handles schedule radiogram auto sync.
+       */
       function scheduleRadiogramAutoSync() {
         if (rgAutoSyncTimer) {
           clearInterval(rgAutoSyncTimer);
@@ -437,6 +496,10 @@
       // -----------------------------------------------------------------------
       let backendOffline = false;
 
+      /**
+       * Sets backend offline.
+       * @param offline — offline input parameter.
+       */
       function setBackendOffline(offline) {
         const banner = $("backendOfflineBanner");
         if (offline) {
@@ -451,6 +514,10 @@
         }
       }
 
+      /**
+       * Checks backend health asynchronously.
+       * @param manual — manual input parameter.
+       */
       async function checkBackendHealth(manual = false) {
         try {
           const resp = await fetch("/api/health", { cache: "no-store" });
@@ -467,6 +534,11 @@
         }
       }
 
+      /**
+       * Handles API asynchronously.
+       * @param path — path input parameter.
+       * @param options — options input parameter.
+       */
       async function api(path, options = {}) {
         const opts = {
           headers: { "Content-Type": "application/json", ...(options.headers || {}) },
@@ -490,6 +562,11 @@
         return body;
       }
 
+      /**
+       * Handles toast.
+       * @param message — message input parameter.
+       * @param type — type input parameter.
+       */
       function toast(message, type = "info") {
         const el = document.createElement("div");
         el.className = `toast ${type}`;
@@ -502,6 +579,10 @@
         }, 2800);
       }
 
+      /**
+       * Escapes special HTML characters (`&`, `<`, `>`, `"`) for safe DOM interpolation.
+       * @param str — str input parameter.
+       */
       function escHtml(str) {
         return String(str ?? "")
           .replace(/&/g, "&amp;")
@@ -511,16 +592,28 @@
           .replace(/'/g, "&#39;");
       }
 
+      /**
+       * Handles is safe HTTP URL.
+       * @param raw — raw input parameter.
+       */
       function isSafeHttpUrl(raw) {
         const s = String(raw ?? "").trim();
         return /^https?:\/\/\S+$/i.test(s);
       }
 
+      /**
+       * Formats UTC time.
+       * @param iso — ISO input parameter.
+       */
       function formatUtcTime(iso) {
         if (!iso || iso.length < 19) return "--:--Z";
         return `${iso.slice(11, 16)}Z`;
       }
 
+      /**
+       * Handles net type class.
+       * @param netType — net type input parameter.
+       */
       function netTypeClass(netType) {
         const t = (netType || "").toLowerCase();
         if (t.includes("ares") || t.includes("races")) return "ares";
@@ -530,6 +623,10 @@
         return "";
       }
 
+      /**
+       * Sets filter.
+       * @param nextFilter — next filter input parameter.
+       */
       function setFilter(nextFilter) {
         state.filter = nextFilter;
         document.querySelectorAll(".filter-btn[data-filter]").forEach((b) => {
@@ -555,6 +652,10 @@
         renderPrefsScriptsList();
       }
 
+      /**
+       * Handles auto select script for net.
+       * @param net — net input parameter.
+       */
       function autoSelectScriptForNet(net) {
         if (!net || !state.scripts.length) return;
         const t = (net.net_type || "").toLowerCase();
@@ -572,6 +673,9 @@
         }
       }
 
+      /**
+       * Renders script selector.
+       */
       function renderScriptSelector() {
         const html = !state.scripts.length
           ? `<option value="">No scripts defined</option>`
@@ -588,6 +692,9 @@
         });
       }
 
+      /**
+       * Syncs script selectors.
+       */
       function syncScriptSelectors() {
         ["scriptSelect", "netScriptSelect"].forEach((id) => {
           const sel = $(id);
@@ -595,10 +702,17 @@
         });
       }
 
+      /**
+       * Gets current script obj.
+       */
       function getCurrentScriptObj() {
         return state.scripts.find((s) => s.id === state.activeScriptId) || state.scripts[0] || null;
       }
 
+      /**
+       * Builds interpolated script.
+       * @param rawMode — raw mode input parameter.
+       */
       function buildInterpolatedScript(rawMode = false) {
         const scriptObj = getCurrentScriptObj();
         const raw = scriptObj ? scriptObj.body : (state.prefs.ncs_script ?? "");
@@ -635,6 +749,9 @@
         return text;
       }
 
+      /**
+       * Renders script reader.
+       */
       function renderScriptReader() {
         const container = $("scriptReaderBody");
         if (!container) return;
@@ -658,10 +775,17 @@
         container.innerHTML = htmlLines.join("\n");
       }
 
+      /**
+       * Toggles script panel.
+       * @param forceState — force state input parameter.
+       */
       function toggleScriptPanel(forceState = null) {
         togglePanel("scripts", forceState);
       }
 
+      /**
+       * Renders prefs scripts list.
+       */
       function renderPrefsScriptsList() {
         const listEl = $("prefsScriptsList");
         if (!listEl) return;
@@ -680,6 +804,10 @@
         }).join("");
       }
 
+      /**
+       * Loads script into editor.
+       * @param scriptObj — script obj input parameter.
+       */
       function loadScriptIntoEditor(scriptObj) {
         if (!scriptObj) {
           state.editingScriptId = null;
@@ -700,6 +828,9 @@
         renderPrefsScriptsList();
       }
 
+      /**
+       * Saves current script from editor asynchronously.
+       */
       async function saveCurrentScriptFromEditor() {
         const name = $("scriptEditName").value.trim();
         if (!name) {
@@ -734,6 +865,9 @@
         }
       }
 
+      /**
+       * Deletes current script from editor asynchronously.
+       */
       async function deleteCurrentScriptFromEditor() {
         if (!state.editingScriptId) return;
         const target = state.scripts.find((s) => s.id === state.editingScriptId);
@@ -755,6 +889,10 @@
       const NET_TYPE_ORDER = ["Club VHF/UHF", "ARES", "Skywarn", "NTS", "HF", "RACES", "Other"];
       const NET_MODE_OPTIONS = ["FM", "LSB", "USB", "SSB", "DMR", "C4FM", "D-STAR", "CW", "AM", "JS8", "FT8"];
 
+      /**
+       * Renders net type defaults editor.
+       * @param defs — defs input parameter.
+       */
       function renderNetTypeDefaultsEditor(defs) {
         const tbody = $("prefNetDefaultsBody");
         if (!tbody) return;
@@ -784,6 +922,9 @@
         }).join("");
       }
 
+      /**
+       * Handles collect net type defaults from editor.
+       */
       function collectNetTypeDefaultsFromEditor() {
         const out = {};
         document.querySelectorAll("#prefNetDefaultsBody tr[data-nt-row]").forEach((tr) => {
@@ -800,6 +941,10 @@
         return out;
       }
 
+      /**
+       * Handles populate NWS contact editor.
+       * @param nc — nc input parameter.
+       */
       function populateNwsContactEditor(nc) {
         const c = (nc && typeof nc === "object") ? nc : {};
         $("prefNwsWfoName").value = c.wfo_name || "";
@@ -811,6 +956,9 @@
         $("prefNwsContactNotes").value = c.reporting_notes || "";
       }
 
+      /**
+       * Handles collect NWS contact from editor.
+       */
       function collectNwsContactFromEditor() {
         return {
           wfo_name: $("prefNwsWfoName").value.trim(),
@@ -823,6 +971,9 @@
         };
       }
 
+      /**
+       * Syncs digital remote visibility.
+       */
       function syncDigitalRemoteVisibility() {
         const wlOn = Boolean($("prefDigWinlinkEnabled")?.checked);
         const pktOn = Boolean($("prefDigPacketEnabled")?.checked);
@@ -859,6 +1010,10 @@
         }
       }
 
+      /**
+       * Handles populate digital routing editor.
+       * @param dr — dr input parameter.
+       */
       function populateDigitalRoutingEditor(dr) {
         const d = (dr && typeof dr === "object") ? dr : {};
         $("prefDigWinlinkEnabled").checked = Boolean(d.winlink_enabled);
@@ -901,6 +1056,9 @@
         syncDigitalRemoteVisibility();
       }
 
+      /**
+       * Handles collect digital routing from editor.
+       */
       function collectDigitalRoutingFromEditor() {
         const method = $("prefDigMethod").value;
         const wlOn = $("prefDigWinlinkEnabled").checked;
@@ -953,6 +1111,10 @@
         };
       }
 
+      /**
+       * Sets pref tab.
+       * @param tabName — tab name input parameter.
+       */
       function setPrefTab(tabName) {
         document.querySelectorAll("[data-pref-tab]").forEach((btn) => {
           btn.classList.toggle("active", btn.dataset.prefTab === tabName);
@@ -964,6 +1126,10 @@
         $("prefTabScript").classList.toggle("hidden", tabName !== "script");
       }
 
+      /**
+       * Updates theme card highlight.
+       * @param themeName — theme name input parameter.
+       */
       function updateThemeCardHighlight(themeName) {
         state.draftTheme = themeName;
         document.querySelectorAll("[data-theme-pick]").forEach((card) => {
@@ -971,6 +1137,11 @@
         });
       }
 
+      /**
+       * Updates slider tooltip.
+       * @param sliderId — slider ID input parameter.
+       * @param tipId — tip ID input parameter.
+       */
       function updateSliderTooltip(sliderId, tipId) {
         const slider = $(sliderId);
         const tip = $(tipId);
@@ -985,6 +1156,9 @@
         slider.title = label;
       }
 
+      /**
+       * Handles preview draft appearance.
+       */
       function previewDraftAppearance() {
         const fs = Number($("prefFontSize").value) || 14;
         const cs = Number($("prefCallsignSize").value) || 15;
@@ -1001,11 +1175,17 @@
         });
       }
 
+      /**
+       * Updates script char count.
+       */
       function updateScriptCharCount() {
         const len = $("prefNcsScript").value.length;
         $("prefScriptCharCount").textContent = `${len.toLocaleString()} / 20,000`;
       }
 
+      /**
+       * Resets secret inputs.
+       */
       function resetSecretInputs() {
         document.querySelectorAll("[data-toggle-secret]").forEach((btn) => {
           const inp = $(btn.dataset.toggleSecret);
@@ -1015,6 +1195,10 @@
         });
       }
 
+      /**
+       * Opens preferences modal asynchronously.
+       * @param initialTab — initial tab input parameter.
+       */
       async function openPreferencesModal(initialTab = "appearance") {
         resetSecretInputs();
         try {
@@ -1082,12 +1266,19 @@
         $("prefsModalBackdrop").classList.remove("hidden");
       }
 
+      /**
+       * Cancels preferences modal.
+       */
       function cancelPreferencesModal() {
         resetSecretInputs();
         applyVisualPrefs(state.prefs);
         $("prefsModalBackdrop").classList.add("hidden");
       }
 
+      /**
+       * Handles preferences submit asynchronously.
+       * @param e — e input parameter.
+       */
       async function handlePreferencesSubmit(e) {
         e.preventDefault();
         const payload = {
@@ -1162,6 +1353,9 @@
         }
       }
 
+      /**
+       * Handles test QRZ asynchronously.
+       */
       async function handleTestQrz() {
         const banner = $("qrzTestBanner");
         banner.className = "qrz-test-banner";
@@ -1204,6 +1398,9 @@
         }
       }
 
+      /**
+       * Handles test digital node asynchronously.
+       */
       async function handleTestDigitalNode() {
         const banner = $("digitalTestBanner");
         const transcriptEl = $("digitalTestTranscript");
@@ -1248,6 +1445,9 @@
       // Clocks & Elapsed Timer
       // -----------------------------------------------------------------------
       let lastMinuteKey = "";
+      /**
+       * Renders ID timer.
+       */
       function renderIdTimer() {
         const btn = $("btnIdTimer");
         if (!btn) return;
@@ -1272,12 +1472,19 @@
         }
       }
 
+      /**
+       * Resets ID timer.
+       * @param quiet — quiet input parameter.
+       */
       function resetIdTimer(quiet = false) {
         state.idTimerSeconds = 600;
         renderIdTimer();
         if (!quiet) toast("FCC 10-minute ID timer reset (10:00)", "success");
       }
 
+      /**
+       * Updates clocks.
+       */
       function updateClocks() {
         const now = new Date();
         const pad = (n) => String(n).padStart(2, "0");
@@ -1329,6 +1536,9 @@
         }
       }
 
+      /**
+       * Opens nets drawer.
+       */
       function openNetsDrawer() {
         $("netsDrawerBackdrop").classList.remove("hidden");
         $("btnToggleSidebar").classList.add("active");
@@ -1336,16 +1546,25 @@
         setTimeout(() => $("netsSearch")?.focus(), 40);
       }
 
+      /**
+       * Closes nets drawer.
+       */
       function closeNetsDrawer() {
         $("netsDrawerBackdrop").classList.add("hidden");
         $("btnToggleSidebar").classList.remove("active");
       }
 
+      /**
+       * Toggles nets drawer.
+       */
       function toggleNetsDrawer() {
         if ($("netsDrawerBackdrop").classList.contains("hidden")) openNetsDrawer();
         else closeNetsDrawer();
       }
 
+      /**
+       * Renders nets list.
+       */
       function renderNetsList() {
         $("netCountLabel").textContent = String(state.nets.length);
         $("railNetBadge").textContent = String(state.nets.length);
@@ -1397,6 +1616,10 @@
         }).join("");
       }
 
+      /**
+       * Selects net asynchronously.
+       * @param netId — net ID input parameter.
+       */
       async function selectNet(netId) {
         state.activeNet = await api(`/api/nets/${netId}`);
         state.selectedCheckinId = null;
@@ -1414,6 +1637,10 @@
         focusCallsign();
       }
 
+      /**
+       * Updates VFO display.
+       * @param net — net input parameter.
+       */
       function updateVfoDisplay(net) {
         const vfo = $("vfoCluster");
         const rgBadge = $("railRgBadge");
@@ -1447,6 +1674,9 @@
         rgBadge.classList.toggle("hidden", rgCount === 0);
       }
 
+      /**
+       * Renders active net.
+       */
       function renderActiveNet() {
         const net = state.activeNet;
         updateVfoDisplay(net);
@@ -1508,6 +1738,9 @@
         checkDuplicateWarning();
       }
 
+      /**
+       * Gets filtered checkins.
+       */
       function getFilteredCheckins() {
         const net = state.activeNet;
         if (!net || !net.checkins) return [];
@@ -1526,6 +1759,10 @@
         });
       }
 
+      /**
+       * Renders checkins table.
+       * @param flashId — flash ID input parameter.
+       */
       function renderCheckinsTable(flashId = null) {
         const net = state.activeNet;
         if (!net) return;
@@ -1642,6 +1879,9 @@
         }
       }
 
+      /**
+       * Clears checkin entry.
+       */
       function clearCheckinEntry() {
         $("inCallsign").value = "";
         $("inName").value = "";
@@ -1666,6 +1906,10 @@
         $("dupBanner").classList.add("hidden");
       }
 
+      /**
+       * Sets entry traffic.
+       * @param on — on input parameter.
+       */
       function setEntryTraffic(on) {
         state.entryTraffic = Boolean(on);
         const btn = $("btnTrafficToggle");
@@ -1673,6 +1917,9 @@
         btn.setAttribute("aria-pressed", String(state.entryTraffic));
       }
 
+      /**
+       * Checks duplicate warning.
+       */
       function checkDuplicateWarning() {
         const call = $("inCallsign").value.trim().toUpperCase();
         const banner = $("dupBanner");
@@ -1690,6 +1937,10 @@
         }
       }
 
+      /**
+       * Handles perform entry lookup asynchronously.
+       * @param forceRefresh — force refresh input parameter.
+       */
       async function performEntryLookup(forceRefresh = false) {
         const call = $("inCallsign").value.trim().toUpperCase();
         if (call.length < 3) return null;
@@ -1765,6 +2016,9 @@
       }
 
       let acTimer = null;
+      /**
+       * Handles schedule autocomplete.
+       */
       function scheduleAutocomplete() {
         clearTimeout(acTimer);
         const val = $("inCallsign").value.trim();
@@ -1785,6 +2039,9 @@
         }, 90);
       }
 
+      /**
+       * Renders autocomplete.
+       */
       function renderAutocomplete() {
         const menu = $("callAutocomplete");
         if (!state.autocompleteItems.length) {
@@ -1804,12 +2061,19 @@
         menu.classList.remove("hidden");
       }
 
+      /**
+       * Hides autocomplete.
+       */
       function hideAutocomplete() {
         $("callAutocomplete").classList.add("hidden");
         state.autocompleteItems = [];
         state.autocompleteIdx = -1;
       }
 
+      /**
+       * Applys autocomplete item.
+       * @param op — op input parameter.
+       */
       function applyAutocompleteItem(op) {
         const nameVal = op.preferred_name || op.name || "";
         const qthVal = op.qth || "";
@@ -1830,6 +2094,10 @@
         $("inStatus").focus();
       }
 
+      /**
+       * Handles checkin submit asynchronously.
+       * @param e — e input parameter.
+       */
       async function handleCheckinSubmit(e) {
         e.preventDefault();
         if (!state.activeNet || state.submittingCheckin) return;
@@ -1901,6 +2169,10 @@
         return updated;
       }
 
+      /**
+       * Removes checkin asynchronously.
+       * @param checkinId — checkin ID input parameter.
+       */
       async function removeCheckin(checkinId) {
         const target = state.activeNet.checkins.find((c) => c.id === checkinId);
         if (!target) return;
@@ -1912,6 +2184,10 @@
         toast(`Removed ${target.callsign}`);
       }
 
+      /**
+       * Toggles roll call asynchronously.
+       * @param checkinId — checkin ID input parameter.
+       */
       async function toggleRollCall(checkinId) {
         if (!state.activeNet) return;
         let set = state.rollCalled.get(state.activeNet.id);
@@ -1936,6 +2212,9 @@
         }
       }
 
+      /**
+       * Jumps to next uncalled.
+       */
       function jumpToNextUncalled() {
         if (!state.activeNet) return;
         const rollSet = state.rollCalled.get(state.activeNet.id) || new Set();
@@ -1959,6 +2238,10 @@
         toast(`Next uncalled: ${nextStation.callsign}${nextStation.name ? ` (${nextStation.name})` : ""}`);
       }
 
+      /**
+       * Opens edit checkin modal.
+       * @param checkinId — checkin ID input parameter.
+       */
       function openEditCheckinModal(checkinId) {
         const c = (state.activeNet?.checkins || []).find((item) => item.id === checkinId);
         if (!c) return;
@@ -1992,6 +2275,10 @@
         hf80: { name: "80m Evening HF Net", net_type: "HF", frequency: "3.916", band: "80m", mode: "LSB", tone_offset: "Simplex" },
       };
 
+      /**
+       * Gets net type default.
+       * @param netType — net type input parameter.
+       */
       function getNetTypeDefault(netType) {
         const saved = state.prefs.net_type_defaults && state.prefs.net_type_defaults[netType];
         if (saved && typeof saved === "object") return saved;
@@ -2007,6 +2294,11 @@
         return fallbackMap[netType] || { name: "", frequency: "", band: "", mode: "FM", tone_offset: "" };
       }
 
+      /**
+       * Applys net type defaults.
+       * @param netType — net type input parameter.
+       * @param overwriteName — overwrite name input parameter.
+       */
       function applyNetTypeDefaults(netType, overwriteName = false) {
         const d = getNetTypeDefault(netType);
         if (overwriteName && d.name) $("netFormName").value = d.name;
@@ -2016,6 +2308,10 @@
         $("netFormTone").value = d.tone_offset || "";
       }
 
+      /**
+       * Applys net preset.
+       * @param key — key input parameter.
+       */
       function applyNetPreset(key) {
         const p = PRESETS[key];
         if (!p) return;
@@ -2035,10 +2331,18 @@
         }
       }
 
+      /**
+       * Gets open nets.
+       */
       function getOpenNets() {
         return (state.nets || []).filter((n) => !n.ended_at);
       }
 
+      /**
+       * Handles request new net.
+       * @param presetKey — preset key input parameter.
+       * @param cloneSource — clone source input parameter.
+       */
       function requestNewNet(presetKey = null, cloneSource = null) {
         const openNets = getOpenNets();
         if (!openNets.length) {
@@ -2075,6 +2379,9 @@
         $("btnWarnCancelNewNet").focus();
       }
 
+      /**
+       * Closes open nets and start new asynchronously.
+       */
       async function closeOpenNetsAndStartNew() {
         const openNets = getOpenNets();
         const preset = state.pendingNewNetPreset;
@@ -2100,6 +2407,13 @@
         }
       }
 
+      /**
+       * Opens net modal.
+       * @param editNet — edit net input parameter.
+       * @param presetKey — preset key input parameter.
+       * @param focusFieldId — focus field ID input parameter.
+       * @param cloneSource — clone source input parameter.
+       */
       function openNetModal(editNet = null, presetKey = null, focusFieldId = "netFormName", cloneSource = null) {
         state.editingNetId = editNet ? editNet.id : null;
         $("netModalTitle").textContent = editNet
@@ -2145,6 +2459,10 @@
         target.select();
       }
 
+      /**
+       * Handles net form submit asynchronously.
+       * @param e — e input parameter.
+       */
       async function handleNetFormSubmit(e) {
         e.preventDefault();
         const payload = {
@@ -2225,6 +2543,11 @@
         }
       }
 
+      /**
+       * Formats duration short.
+       * @param startIso — start ISO input parameter.
+       * @param endIso — end ISO input parameter.
+       */
       function formatDurationShort(startIso, endIso) {
         if (!startIso) return "—";
         const startMs = Date.parse(startIso);
@@ -2239,6 +2562,12 @@
         return `${secs}s`;
       }
 
+      /**
+       * Saves text content asynchronously.
+       * @param filename — filename input parameter.
+       * @param text — text input parameter.
+       * @param dialogKind — dialog kind input parameter.
+       */
       async function saveTextContent(filename, text, dialogKind = "txt") {
         if (window.desktopApi && typeof window.desktopApi.saveTextFile === "function") {
           const res = await window.desktopApi.saveTextFile(filename, text, dialogKind);
@@ -2258,6 +2587,9 @@
         toast(`Saved ${filename}`, "success");
       }
 
+      /**
+       * Handles populate net report modal asynchronously.
+       */
       async function populateNetReportModal() {
         const net = state.activeNet;
         if (!net) return;
@@ -2345,6 +2677,10 @@
         $("btnReportPushPacket")?.classList.toggle("hidden", !dr.packet_target_configured);
       }
 
+      /**
+       * Pushs net report to target asynchronously.
+       * @param mode — mode input parameter.
+       */
       async function pushNetReportToTarget(mode) {
         if (!state.activeNet) return;
         const dr = state.prefs.digital_routing || {};
@@ -2382,6 +2718,9 @@
         }
       }
 
+      /**
+       * Opens net report modal asynchronously.
+       */
       async function openNetReportModal() {
         if (!state.activeNet) return;
         try {
@@ -2393,6 +2732,9 @@
         }
       }
 
+      /**
+       * Prints ICS214 report asynchronously.
+       */
       async function printIcs214Report() {
         if (!state.activeNet) return;
         try {
@@ -2404,6 +2746,9 @@
         }
       }
 
+      /**
+       * Handles download ICS214 report asynchronously.
+       */
       async function downloadIcs214Report() {
         if (!state.activeNet) return;
         const net = state.activeNet;
@@ -2426,6 +2771,9 @@
         renderRoster();
       }
 
+      /**
+       * Renders roster.
+       */
       function renderRoster() {
         const tbody = $("rosterTbody");
         if (!state.roster.length) {
@@ -2455,6 +2803,10 @@
         }).join("");
       }
 
+      /**
+       * Opens roster form.
+       * @param op — op input parameter.
+       */
       function openRosterForm(op = null) {
         $("rosterEditForm").classList.remove("hidden");
         $("ropCall").value = op ? op.callsign : "";
@@ -2478,18 +2830,29 @@
         return `${pad(now.getUTCHours())}:${pad(now.getUTCMinutes())}Z`;
       }
 
+      /**
+       * Handles current UTC compact.
+       */
       function currentUtcCompact() {
         const now = new Date();
         const pad = (n) => String(n).padStart(2, "0");
         return `${pad(now.getUTCHours())}${pad(now.getUTCMinutes())}Z`;
       }
 
+      /**
+       * Handles current UTC date short.
+       */
       function currentUtcDateShort() {
         const months = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
         const now = new Date();
         return `${months[now.getUTCMonth()]} ${String(now.getUTCDate()).padStart(2, "0")}`;
       }
 
+      /**
+       * Updates quick note rg badge.
+       * @param callsign — callsign input parameter.
+       * @param rgList — rg list input parameter.
+       */
       function updateQuickNoteRgBadge(callsign, rgList) {
         const badge = $("quickNoteRgBadge");
         if (!badge) return;
@@ -2503,6 +2866,10 @@
         badge.classList.toggle("hidden", count === 0);
       }
 
+      /**
+       * Opens quick note modal.
+       * @param checkinId — checkin ID input parameter.
+       */
       function openQuickNoteModal(checkinId) {
         const c = (state.activeNet?.checkins || []).find((item) => item.id === checkinId);
         if (!c) return;
@@ -2547,6 +2914,10 @@
         "EIGHTEEN", "NINETEEN", "TWENTY", "THIRTY", "FORTY", "FIFTY", "SIXTY", "SEVENTY",
       ]);
 
+      /**
+       * Computes ARRL check local.
+       * @param text — text input parameter.
+       */
       function computeArrlCheckLocal(text) {
         const tokens = (text || "").trim().split(/\s+/).filter(Boolean);
         const count = tokens.length;
@@ -2557,6 +2928,9 @@
         return { count, label: hasArlNumbered && count > 0 ? `ARL ${count}` : String(count) };
       }
 
+      /**
+       * Formats radiogram preview from form.
+       */
       function formatRadiogramPreviewFromForm() {
         const text = $("rgMessageText").value || "";
         const ck = computeArrlCheckLocal(text);
@@ -2606,6 +2980,9 @@
         return formatted;
       }
 
+      /**
+       * Loads radiograms asynchronously.
+       */
       async function loadRadiograms() {
         const params = new URLSearchParams();
         if (state.rgScope === "net" && state.activeNet) {
@@ -2618,6 +2995,9 @@
         renderRadiogramsList();
       }
 
+      /**
+       * Gets radiogram data from form.
+       */
       function getRadiogramDataFromForm() {
         const msgText = ($("rgMessageText").value || "").trim().toUpperCase();
         const ck = computeArrlCheckLocal(msgText);
@@ -2647,6 +3027,10 @@
         };
       }
 
+      /**
+       * Builds ARRL radiogram print HTML.
+       * @param rg — rg input parameter.
+       */
       function buildArrlRadiogramPrintHtml(rg) {
         const up = (v) => escHtml(String(v ?? "").trim().toUpperCase());
         const hxVal = normalizeArrlHx(rg.hx || "");
@@ -3025,6 +3409,10 @@
 </html>`;
       }
 
+      /**
+       * Prints HTML via frame.
+       * @param html — HTML input parameter.
+       */
       function printHtmlViaFrame(html) {
         const oldFrame = document.getElementById("hiddenPrintFrame");
         if (oldFrame) oldFrame.remove();
@@ -3047,6 +3435,10 @@
         }, 120);
       }
 
+      /**
+       * Prints ARRL radiogram.
+       * @param rg — rg input parameter.
+       */
       function printArrlRadiogram(rg) {
         try {
           printHtmlViaFrame(buildArrlRadiogramPrintHtml(rg));
@@ -3055,6 +3447,10 @@
         }
       }
 
+      /**
+       * Renders radiogram card.
+       * @param rg — rg input parameter.
+       */
       function renderRadiogramCard(rg) {
         const dest = [rg.to_name, rg.to_city_state_zip].filter(Boolean).join(" — ") || "No addressee";
         const relayInfo = [
@@ -3109,6 +3505,9 @@
         `;
       }
 
+      /**
+       * Renders radiograms list.
+       */
       function renderRadiogramsList() {
         const container = $("radiogramsList");
         if (!state.radiograms.length) {
@@ -3118,6 +3517,10 @@
         container.innerHTML = state.radiograms.map(renderRadiogramCard).join("");
       }
 
+      /**
+       * Finds radiogram by ID.
+       * @param id — ID input parameter.
+       */
       function findRadiogramById(id) {
         const direct = state.radiograms.find((item) => item.id === id);
         if (direct) return direct;
@@ -3132,6 +3535,10 @@
         return null;
       }
 
+      /**
+       * Opens radiogram view modal asynchronously.
+       * @param rg — rg input parameter.
+       */
       async function openRadiogramViewModal(rg) {
         if (!rg) return;
         $("rgViewId").value = String(rg.id);
@@ -3174,6 +3581,11 @@
         }
       }
 
+      /**
+       * Handles radiogram card action asynchronously.
+       * @param rg — rg input parameter.
+       * @param action — action input parameter.
+       */
       async function handleRadiogramCardAction(rg, action) {
         if (!rg) return;
         if (action === "view") {
@@ -3252,6 +3664,9 @@
         }
       }
 
+      /**
+       * Renders NTS history.
+       */
       function renderNtsHistory() {
         const data = state.ntsHistory;
         const container = $("ntsHistoryList");
@@ -3332,6 +3747,9 @@
         };
       }
 
+      /**
+       * Formats monthly report preview.
+       */
       function formatMonthlyReportPreview() {
         const d = getMonthlyReportDataFromForm();
         $("mrCheckPreview").textContent = d.check_text;
@@ -3361,12 +3779,19 @@
         return text;
       }
 
+      /**
+       * Updates monthly report buttons.
+       */
       function updateMonthlyReportButtons() {
         const p = state.monthlyReportPreview;
         const canSave = Boolean(p && p.can_save_report && $("mrValidated").checked);
         $("btnMrSave").disabled = !canSave;
       }
 
+      /**
+       * Loads monthly report preview asynchronously.
+       * @param monthStr — month str input parameter.
+       */
       async function loadMonthlyReportPreview(monthStr = "") {
         const qs = monthStr ? `?month=${encodeURIComponent(monthStr)}` : "";
         const data = await api(`/api/radiograms/monthly-report/preview${qs}`);
@@ -3412,6 +3837,10 @@
         updateMonthlyReportButtons();
       }
 
+      /**
+       * Opens monthly report modal asynchronously.
+       * @param targetMonth — target month input parameter.
+       */
       async function openMonthlyReportModal(targetMonth = "") {
         try {
           $("mrNumber").value = "";
@@ -3426,6 +3855,10 @@
         }
       }
 
+      /**
+       * Handles monthly report submit asynchronously.
+       * @param e — e input parameter.
+       */
       async function handleMonthlyReportSubmit(e) {
         e.preventDefault();
         const hxNorm = normalizeArrlHx($("mrHx").value);
@@ -3458,6 +3891,9 @@
         }
       }
 
+      /**
+       * Syncs radiograms panel asynchronously.
+       */
       async function syncRadiogramsPanel() {
         if (!state.activeNet) state.rgScope = "all";
         $("btnRgScopeNet").classList.toggle("active", state.rgScope === "net");
@@ -3467,6 +3903,10 @@
         await loadRadiograms();
       }
 
+      /**
+       * Opens radiogram editor.
+       * @param rg — rg input parameter.
+       */
       function openRadiogramEditor(rg = null) {
         const isEdit = Boolean(rg && rg.id);
         $("rgId").value = isEdit ? String(rg.id) : "";
@@ -3498,6 +3938,10 @@
         $("rgToName").focus();
       }
 
+      /**
+       * Saves radiogram from form asynchronously.
+       * @param addAnother — add another input parameter.
+       */
       async function saveRadiogramFromForm(addAnother = false) {
         const idStr = $("rgId").value;
         const normalizedHx = normalizeArrlHx($("rgHx").value);
@@ -3570,6 +4014,10 @@
         }
       }
 
+      /**
+       * Handles radiogram submit asynchronously.
+       * @param e — e input parameter.
+       */
       async function handleRadiogramSubmit(e) {
         e.preventDefault();
         await saveRadiogramFromForm(false);
@@ -3592,6 +4040,10 @@
         if (isNew) btn.classList.add("nws-new-alert");
       }
 
+      /**
+       * Polls NWS alerts background asynchronously.
+       * @param silentInitial — silent initial input parameter.
+       */
       async function pollNwsAlertsBackground(silentInitial = false) {
         const net = state.activeNet;
         if (!net || net.ended_at) return;
@@ -3619,6 +4071,9 @@
         }
       }
 
+      /**
+       * Syncs skywarn auto poll.
+       */
       function syncSkywarnAutoPoll() {
         const net = state.activeNet;
         const isOpenSkywarn = Boolean(
@@ -3643,6 +4098,10 @@
         }
       }
 
+      /**
+       * Renders NWS report.
+       * @param data — data input parameter.
+       */
       function renderNwsReport(data) {
         state.nwsReport = data;
         $("btnNwsReport")?.classList.remove("nws-new-alert");
@@ -3770,6 +4229,11 @@
         $("btnNwsAppendNotes").disabled = !(data.net_note_summary && state.activeNet);
       }
 
+      /**
+       * Fetchs NWS county report asynchronously.
+       * @param county — county input parameter.
+       * @param stateCode — state code input parameter.
+       */
       async function fetchNwsCountyReport(county = "", stateCode = "") {
         const btn = $("btnNwsFetch");
         const origLabel = btn.textContent;
@@ -3791,6 +4255,10 @@
         }
       }
 
+      /**
+       * Formats NWS contact plain text.
+       * @param nc — nc input parameter.
+       */
       function formatNwsContactPlainText(nc) {
         const c = (nc && typeof nc === "object") ? nc : {};
         const lines = ["=== NWS SKYWARN OFFICE CONTACT ==="];
@@ -3804,6 +4272,9 @@
         return lines.join("\n");
       }
 
+      /**
+       * Renders NWS contact card.
+       */
       function renderNwsContactCard() {
         const card = $("nwsContactCard");
         if (!card) return;
@@ -3843,6 +4314,9 @@
         `;
       }
 
+      /**
+       * Opens NWS report modal asynchronously.
+       */
       async function openNwsReportModal() {
         $("nwsReportBackdrop").classList.remove("hidden");
         $("btnNwsReport")?.classList.remove("nws-new-alert");
@@ -3869,6 +4343,10 @@
         if (sec) $("handoffNewNcs").select();
       }
 
+      /**
+       * Clones net session asynchronously.
+       * @param netId — net ID input parameter.
+       */
       async function cloneNetSession(netId) {
         const src = (state.nets || []).find((n) => n.id === netId)
           || (state.activeNet && state.activeNet.id === netId ? state.activeNet : null);
@@ -3877,6 +4355,9 @@
         requestNewNet(null, src);
       }
 
+      /**
+       * Handles download backup archive asynchronously.
+       */
       async function downloadBackupArchive() {
         try {
           const resp = await fetch("/api/backup/export");
@@ -3899,6 +4380,10 @@
         }
       }
 
+      /**
+       * Restores backup archive file asynchronously.
+       * @param file — file input parameter.
+       */
       async function restoreBackupArchiveFile(file) {
         if (!file) return;
         const ok = confirm(
@@ -3929,6 +4414,9 @@
         }
       }
 
+      /**
+       * Exports roster CSV asynchronously.
+       */
       async function exportRosterCsv() {
         try {
           const resp = await fetch("/api/operators/export/csv");
@@ -3939,6 +4427,10 @@
         }
       }
 
+      /**
+       * Imports roster CSV file asynchronously.
+       * @param file — file input parameter.
+       */
       async function importRosterCsvFile(file) {
         if (!file) return;
         try {
@@ -3954,6 +4446,10 @@
         }
       }
 
+      /**
+       * Handles is internet email address.
+       * @param val — val input parameter.
+       */
       function isInternetEmailAddress(val) {
         const cleaned = String(val || "").trim();
         if (!cleaned || cleaned.includes("#")) return false;
@@ -3961,6 +4457,10 @@
         return /^[^@\s#]+@[^@\s#]+\.[A-Za-z]{2,12}$/.test(cleaned);
       }
 
+      /**
+       * Refreshs digital send modal asynchronously.
+       * @param opts — opts input parameter.
+       */
       async function refreshDigitalSendModal(opts = {}) {
         const rgId = Number($("digRgId").value);
         if (!rgId) return;
@@ -4050,6 +4550,11 @@
         }
       }
 
+      /**
+       * Pushs radiogram direct from card asynchronously.
+       * @param rg — rg input parameter.
+       * @param mode — mode input parameter.
+       */
       async function pushRadiogramDirectFromCard(rg, mode) {
         if (!rg) return;
         const dr = state.prefs.digital_routing || {};
@@ -4106,6 +4611,10 @@
         }
       }
 
+      /**
+       * Opens digital send modal asynchronously.
+       * @param rg — rg input parameter.
+       */
       async function openDigitalSendModal(rg) {
         if (!rg) return;
         $("digRgId").value = String(rg.id);
@@ -4125,6 +4634,10 @@
         }
       }
 
+      /**
+       * Sends radiogram via BPQ telnet asynchronously.
+       * @param mode — mode input parameter.
+       */
       async function sendRadiogramViaBpqTelnet(mode) {
         const rgId = Number($("digRgId").value);
         if (!rgId) return;
@@ -4187,6 +4700,10 @@
         }
       }
 
+      /**
+       * Handles stage digital radiogram asynchronously.
+       * @param formatType — format type input parameter.
+       */
       async function stageDigitalRadiogram(formatType) {
         const rgId = Number($("digRgId").value);
         if (!rgId) return;
@@ -4294,6 +4811,9 @@
         }
       }
 
+      /**
+       * Opens updates in preferences asynchronously.
+       */
       async function openUpdatesInPreferences() {
         await openPreferencesModal("qrz");
         const card = $("updateSectionCard");
@@ -4312,6 +4832,10 @@
         }
       }
 
+      /**
+       * Checks app updates asynchronously.
+       * @param silent — silent input parameter.
+       */
       async function checkAppUpdates(silent = false) {
         const btn = $("btnCheckUpdate");
         if (btn && !silent) {
@@ -4337,6 +4861,9 @@
         }
       }
 
+      /**
+       * Handles apply update asynchronously.
+       */
       async function handleApplyUpdate() {
         if (state.nets.some((n) => !n.ended_at)) {
           toast("Close active net sessions before applying an application update.", "error");
@@ -4392,6 +4919,9 @@
         ].forEach((id) => $(id).classList.add("hidden"));
       }
 
+      /**
+       * Handles any overlay open.
+       */
       function anyOverlayOpen() {
         return [
           "netsDrawerBackdrop",
@@ -4402,12 +4932,20 @@
         ].some((id) => !$(id).classList.contains("hidden"));
       }
 
+      /**
+       * Handles is typing element.
+       * @param el — el input parameter.
+       */
       function isTypingElement(el) {
         if (!el) return false;
         const tag = el.tagName;
         return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || el.isContentEditable;
       }
 
+      /**
+       * Handles move row selection.
+       * @param delta — delta input parameter.
+       */
       function moveRowSelection(delta) {
         const rows = getFilteredCheckins();
         if (!rows.length) return;
@@ -4428,6 +4966,9 @@
         $("panelsModalBackdrop").classList.remove("hidden");
       }
 
+      /**
+       * Binds events.
+       */
       function bindEvents() {
         $("btnToggleSidebar").addEventListener("click", toggleNetsDrawer);
         $("btnCloseNetsDrawer").addEventListener("click", closeNetsDrawer);
@@ -4731,6 +5272,13 @@
           $("btnWrapNotes").classList.toggle("btn-active-toggle", state.wrapNotes);
         });
 
+        /**
+         * Handles comment chip click.
+         * @param e — e input parameter.
+         * @param ta — ta input parameter.
+         * @param getDefaultLoc — get default loc input parameter.
+         * @param getStationCall — get station call input parameter.
+         */
         function handleCommentChipClick(e, ta, getDefaultLoc, getStationCall) {
           const locChip = e.target.closest("[data-note-location]");
           if (locChip) {
@@ -5727,6 +6275,9 @@
         });
       }
 
+      /**
+       * Refreshs suite app switcher asynchronously.
+       */
       async function refreshSuiteAppSwitcher() {
         const switcher = $("suiteAppSwitcher");
         if (!switcher) return;
@@ -5769,6 +6320,9 @@
 
       window.refreshSuiteAppSwitcher = refreshSuiteAppSwitcher;
 
+      /**
+       * Handles boot asynchronously.
+       */
       async function boot() {
         bindEvents();
         initDockResizers();

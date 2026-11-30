@@ -1,3 +1,22 @@
+/**
+ * @file scripts/generate-changelog.mjs — Build, packaging, or maintenance automation script (generate-changelog.mjs).
+ * @project W5CDN Net Logger (w5cdn-net-logger)
+ * @author Eden Blackfoot-Hare (Eden Hare), W5CDN
+ * @copyright Copyright (C) 2026 Eden Blackfoot-Hare (Eden Hare), W5CDN. All rights reserved.
+ * @license GPL-3.0-only
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, version 3 of the License.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program. If not, see <https://www.gnu.org/licenses/>.
+ */
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -30,6 +49,11 @@ const TYPE_TO_SECTION = {
   chore: "other",
 };
 
+/**
+ * Handles run git.
+ * @param args — args input parameter.
+ * @param cwd — cwd input parameter.
+ */
 function runGit(args, cwd) {
   try {
     return execFileSync("git", args, { cwd, encoding: "utf-8", stdio: ["ignore", "pipe", "ignore"] });
@@ -38,11 +62,22 @@ function runGit(args, cwd) {
   }
 }
 
+/**
+ * Finds previous tag.
+ * @param currentRef — current ref input parameter.
+ * @param cwd — cwd input parameter.
+ */
 export function findPreviousTag(currentRef, cwd) {
   const out = runGit(["describe", "--tags", "--abbrev=0", "--match", "v*", `${currentRef}^`], cwd).trim();
   return out || null;
 }
 
+/**
+ * Handles collect commits.
+ * @param fromRef — from ref input parameter.
+ * @param toRef — to ref input parameter.
+ * @param cwd — cwd input parameter.
+ */
 export function collectCommits(fromRef, toRef, cwd) {
   const revRange = fromRef ? `${fromRef}..${toRef}` : toRef;
   const raw = runGit(["log", "--no-merges", "--format=%h%x1f%s%x1f%b%x1e", revRange], cwd);
@@ -58,6 +93,9 @@ export function collectCommits(fromRef, toRef, cwd) {
   return entries;
 }
 
+/**
+ * Formats release notes.
+ */
 export function formatReleaseNotes({ version, commits, repo = "", releaseDate = null }) {
   const dateStr = releaseDate || new Date().toISOString().slice(0, 10);
   const buckets = Object.fromEntries(SECTION_ORDER.map(([k]) => [k, []]));
@@ -92,6 +130,10 @@ export function formatReleaseNotes({ version, commits, repo = "", releaseDate = 
   return lines.join("\n").trimEnd() + "\n";
 }
 
+/**
+ * Handles main.
+ * @param argv — argv input parameter.
+ */
 function main(argv) {
   const args = argv.slice(2);
   const getOpt = (flag, fallback = "") => {

@@ -1,3 +1,22 @@
+/**
+ * @file src/electron/main/router.ts — In-process REST-like API router dispatching /api/* requests to Net Logger domain services.
+ * @project W5CDN Net Logger (w5cdn-net-logger)
+ * @author Eden Blackfoot-Hare (Eden Hare), W5CDN
+ * @copyright Copyright (C) 2026 Eden Blackfoot-Hare (Eden Hare), W5CDN. All rights reserved.
+ * @license GPL-3.0-only
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, version 3 of the License.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program. If not, see <https://www.gnu.org/licenses/>.
+ */
 import path from "node:path";
 import {
   type SuiteAppId,
@@ -70,6 +89,9 @@ import {
 } from "./services/reports";
 import { createScript, deleteScript, listScripts, updateScript } from "./services/scripts";
 
+/**
+ * Data contract and TypeScript shape for API dispatch request.
+ */
 export interface ApiDispatchRequest {
   method: string;
   path: string;
@@ -77,6 +99,9 @@ export interface ApiDispatchRequest {
   binaryBody?: Uint8Array | Buffer | number[];
 }
 
+/**
+ * Data contract and TypeScript shape for API dispatch response.
+ */
 export interface ApiDispatchResponse {
   status: number;
   contentType: string;
@@ -85,14 +110,29 @@ export interface ApiDispatchResponse {
   isBinary?: boolean;
 }
 
+/**
+ * Handles JSON resp.
+ * @param body — body input parameter.
+ * @param status — status input parameter.
+ */
 function jsonResp(body: unknown, status = 200): ApiDispatchResponse {
   return { status, contentType: "application/json", body };
 }
 
+/**
+ * Handles text resp.
+ * @param body — body input parameter.
+ * @param contentType — content type input parameter.
+ * @param headers — headers input parameter.
+ */
 function textResp(body: string, contentType = "text/plain; charset=utf-8", headers?: Record<string, string>): ApiDispatchResponse {
   return { status: 200, contentType, headers, body };
 }
 
+/**
+ * Parses JSON body.
+ * @param raw — raw input parameter.
+ */
 function parseJsonBody(raw: unknown): Record<string, unknown> {
   if (raw === undefined || raw === null || raw === "") return {};
   if (typeof raw === "string") {
@@ -107,6 +147,9 @@ function parseJsonBody(raw: unknown): Record<string, unknown> {
   return {};
 }
 
+/**
+ * Encapsulates API router state, persistence, and domain operations.
+ */
 export class ApiRouter {
   readonly db: NetLoggerDb;
   readonly lookup: CallsignLookupService;
@@ -151,10 +194,20 @@ export class ApiRouter {
     });
   }
 
+  /**
+   * Sets suite discovery options.
+   * @param patch — patch input parameter.
+   */
   setSuiteDiscoveryOptions(patch: Partial<SuiteDiscoveryOptions>): void {
     this.suiteDiscoveryOpts = { ...this.suiteDiscoveryOpts, ...patch, currentAppId: "Net-Logger" };
   }
 
+  /**
+   * Handles maybe append skywarn NWS alert asynchronously.
+   * @param netId — net ID input parameter.
+   * @param netType — net type input parameter.
+   * @param netName — net name input parameter.
+   */
   private async maybeAppendSkywarnNwsAlert(netId: number, netType: string, netName: string): Promise<void> {
     if (!`${netType} ${netName}`.toLowerCase().includes("skywarn")) return;
     const prefs = getPreferences(this.db, this.env);
@@ -179,6 +232,10 @@ export class ApiRouter {
     }
   }
 
+  /**
+   * Dispatchs asynchronously.
+   * @param req — req input parameter.
+   */
   async dispatch(req: ApiDispatchRequest): Promise<ApiDispatchResponse> {
     const method = (req.method || "GET").toUpperCase();
     const url = new URL(req.path.startsWith("http") ? req.path : `http://local${req.path.startsWith("/") ? req.path : `/${req.path}`}`);
