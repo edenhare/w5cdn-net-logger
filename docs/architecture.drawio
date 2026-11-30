@@ -1,0 +1,66 @@
+<mxfile host="app.diagrams.net" modified="2026-11-30T02:00:00.000Z" agent="W5CDN-Architecture-Generator" version="24.7.0" type="device">
+  <diagram id="w5cdn-net-logger-arch" name="W5CDN Net Logger Architecture">
+    <mxGraphModel dx="1422" dy="900" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1280" pageHeight="820" background="#060a12" math="0" shadow="0">
+      <root>
+        <mxCell id="0"/>
+        <mxCell id="1" parent="0"/>
+        <mxCell id="title_banner" value="W5CDN Net Logger (v0.3.0) — System Architecture &amp; Suite Data Flows — In-Process app://local/ Protocol Router • NCS Check-In &amp; Skywarn Cockpit • Live Shared Radiogram &amp; Preset Interop" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#0f172a;strokeColor=#38bdf8;fontColor=#f8fafc;fontSize=15;fontStyle=1;align=left;spacingLeft=16;" vertex="1" parent="1"><mxGeometry x="20" y="15" width="1240" height="46" as="geometry"/></mxCell>
+        <mxCell id="c_ui" value="Sandboxed Chromium Renderer (src/static/index.html, styles.css, app.js over app://local/)" style="swimlane;whiteSpace=wrap;html=1;rounded=1;arcSize=6;fillColor=#172554;strokeColor=#38bdf8;fontColor=#e2e8f0;startSize=30;fontSize=12;fontStyle=1;swimlaneFillColor=#081021;" vertex="1" parent="1"><mxGeometry x="20" y="78" width="1240" height="175" as="geometry"/></mxCell>
+        <mxCell id="c_backend" value="Electron Main Process &amp; In-Process REST Router (src/electron/main/main.ts, router.ts, db.ts, services/*)" style="swimlane;whiteSpace=wrap;html=1;rounded=1;arcSize=6;fillColor=#064e3b;strokeColor=#10b981;fontColor=#e2e8f0;startSize=30;fontSize=12;fontStyle=1;swimlaneFillColor=#071418;" vertex="1" parent="1"><mxGeometry x="20" y="285" width="1240" height="280" as="geometry"/></mxCell>
+        <mxCell id="c_disk" value="Local &amp; Shared W5CDN Suite Storage (%APPDATA%/W5CDN/)" style="swimlane;whiteSpace=wrap;html=1;rounded=1;arcSize=6;fillColor=#3b2306;strokeColor=#f59e0b;fontColor=#e2e8f0;startSize=30;fontSize=12;fontStyle=1;swimlaneFillColor=#120e07;" vertex="1" parent="1"><mxGeometry x="20" y="600" width="760" height="200" as="geometry"/></mxCell>
+        <mxCell id="c_ext" value="Sibling W5CDN Apps &amp; External Radio / Weather Services" style="swimlane;whiteSpace=wrap;html=1;rounded=1;arcSize=6;fillColor=#2e1065;strokeColor=#a855f7;fontColor=#e2e8f0;startSize=30;fontSize=12;fontStyle=1;swimlaneFillColor=#11091f;" vertex="1" parent="1"><mxGeometry x="800" y="600" width="460" height="200" as="geometry"/></mxCell>
+        <mxCell id="nl_cockpit" value="Rapid NCS Check-In Bar &amp; Live Log
+Auto Callsign Lookup • Roster Autocomplete
+Roll-Call Rounds • 10-Min FCC ID Timer" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#162447;strokeColor=#38bdf8;fontColor=#f8fafc;fontSize=11;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="40" y="122" width="290" height="108" as="geometry"/></mxCell>
+        <mxCell id="nl_docks" value="5-Zone Dockable Operational Panels
+On-Air NCS Scripts • ARRL Radiograms
+NTS Monthly History • Operator Roster" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#162447;strokeColor=#38bdf8;fontColor=#f8fafc;fontSize=11;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="350" y="122" width="290" height="108" as="geometry"/></mxCell>
+        <mxCell id="nl_modals" value="Skywarn Weather, Reports &amp; ICS-214
+Multi-County NWS Alerts, HWO &amp; LSRs
+FEMA ICS-214 • CSV / ADIF 3.1.4 Exports" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#162447;strokeColor=#38bdf8;fontColor=#f8fafc;fontSize=11;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="660" y="122" width="290" height="108" as="geometry"/></mxCell>
+        <mxCell id="nl_top" value="App Switcher &amp; 4-Group Preferences
+#suiteAppSwitcher (NTS / RadioPlanner)
+9 Themes • Scrollable Prefs • Net Defaults" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#162447;strokeColor=#38bdf8;fontColor=#f8fafc;fontSize=11;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="970" y="122" width="270" height="108" as="geometry"/></mxCell>
+        <mxCell id="nl_proto" value="Privileged app://local/ Protocol &amp; Lifecycle
+Zero Localhost TCP Port • Single-Instance Lock
+Window Bounds Persistence • Native Save Dialogs" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#0f2922;strokeColor=#10b981;fontColor=#f8fafc;fontSize=11;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="40" y="332" width="380" height="95" as="geometry"/></mxCell>
+        <mxCell id="nl_router" value="ApiRouter (src/electron/main/router.ts)
+/api/nets • /api/checkins • /api/operators • /api/scripts
+/api/radiograms • /api/nws • /api/suite/* • /api/update/*" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#0f2922;strokeColor=#10b981;fontColor=#f8fafc;fontSize=11;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="445" y="332" width="390" height="95" as="geometry"/></mxCell>
+        <mxCell id="nl_core" value="w5cdn-suite-core Engine (v0.6.0)
+suiteLauncher • suitePreferences • windowState
+arrl • lookup • digital • backup • updater" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#0f2922;strokeColor=#10b981;fontColor=#f8fafc;fontSize=11;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="860" y="332" width="380" height="95" as="geometry"/></mxCell>
+        <mxCell id="nl_services" value="Domain Services &amp; NetLoggerDb (SQLite / sql.js)
+services/{nets, operators, radiograms, reports, scripts, preferences, lookup, nws, digital, backup}
+Tables: nets, checkins, operators, scripts, radiograms, settings (Atomic .tmp -&gt; .db writes)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#1e293b;strokeColor=#38bdf8;fontColor=#f8fafc;fontSize=11;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="40" y="450" width="1200" height="92" as="geometry"/></mxCell>
+        <mxCell id="nl_db" value="W5CDN/Net-Logger/net_logger.db
+Private SQLite DB + window-state.json
++ Full-ZIP net_logger.pre_update.bak" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#271a07;strokeColor=#f59e0b;fontColor=#f8fafc;fontSize=11;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="40" y="642" width="235" height="72" as="geometry"/></mxCell>
+        <mxCell id="nl_rg" value="W5CDN/shared/radiograms/*.txt
+Shared ARRL Radiogram Files
+Live Background Auto-Sync Poll" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#271a07;strokeColor=#f59e0b;fontColor=#f8fafc;fontSize=11;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="290" y="642" width="235" height="72" as="geometry"/></mxCell>
+        <mxCell id="nl_cfg" value="W5CDN/shared/config.txt &amp; caches
+Shared Station Profile + operators-cache.json
++ installed-apps.json + outbox/*.txt" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#271a07;strokeColor=#f59e0b;fontColor=#f8fafc;fontSize=11;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="540" y="642" width="225" height="72" as="geometry"/></mxCell>
+        <mxCell id="nl_exp" value="Operator Exports &amp; Backup Archives
+CSV • ADIF 3.1.4 (.adi) • FEMA ICS-214 • Net Summary (.txt) • Roster CSV • Full Backup (.zip)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#271a07;strokeColor=#f59e0b;fontColor=#f8fafc;fontSize=11;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="40" y="728" width="725" height="54" as="geometry"/></mxCell>
+        <mxCell id="nl_peers" value="NTS Traffic Manager &amp; RadioPlanner
+NTS shares radiograms/*.txt live
+RadioPlanner exchanges Net Preset JSON" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#24123b;strokeColor=#a855f7;fontColor=#f8fafc;fontSize=11;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="820" y="642" width="420" height="72" as="geometry"/></mxCell>
+        <mxCell id="nl_ext" value="api.weather.gov, QRZ/Callook, LinBPQ &amp; GitHub
+Skywarn Alerts/HWO/LSR • Callsign Lookup • Packet BBS • Self-Updater" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#24123b;strokeColor=#a855f7;fontColor=#f8fafc;fontSize=11;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="820" y="728" width="420" height="54" as="geometry"/></mxCell>
+        <mxCell id="edge_0" value="fetch('app://local/api/*')" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#38bdf8;strokeWidth=2;fontColor=#e2e8f0;fontSize=10;labelBackgroundColor=#0f172a;startArrow=block;startFill=1;" edge="1" parent="1" source="nl_cockpit" target="nl_proto"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="edge_1" value="REST Dispatch" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#38bdf8;strokeWidth=2;fontColor=#e2e8f0;fontSize=10;labelBackgroundColor=#0f172a;startArrow=block;startFill=1;" edge="1" parent="1" source="nl_docks" target="nl_router"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="edge_2" value="NWS &amp; Reports" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#38bdf8;strokeWidth=2;fontColor=#e2e8f0;fontSize=10;labelBackgroundColor=#0f172a;startArrow=block;startFill=1;" edge="1" parent="1" source="nl_modals" target="nl_router"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="edge_3" value="Suite Switcher &amp; Prefs" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#38bdf8;strokeWidth=2;fontColor=#e2e8f0;fontSize=10;labelBackgroundColor=#0f172a;startArrow=block;startFill=1;" edge="1" parent="1" source="nl_top" target="nl_core"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="edge_4" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#10b981;strokeWidth=2;fontColor=#e2e8f0;fontSize=10;labelBackgroundColor=#0f172a;startArrow=block;startFill=1;" edge="1" parent="1" source="nl_proto" target="nl_router"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="edge_5" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#10b981;strokeWidth=2;fontColor=#e2e8f0;fontSize=10;labelBackgroundColor=#0f172a;startArrow=block;startFill=1;" edge="1" parent="1" source="nl_router" target="nl_core"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="edge_6" value="Domain Service Calls" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#10b981;strokeWidth=2;fontColor=#e2e8f0;fontSize=10;labelBackgroundColor=#0f172a;startArrow=block;startFill=1;" edge="1" parent="1" source="nl_router" target="nl_services"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="edge_7" value="Atomic SQLite" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#f59e0b;strokeWidth=2;fontColor=#e2e8f0;fontSize=10;labelBackgroundColor=#0f172a;startArrow=block;startFill=1;" edge="1" parent="1" source="nl_services" target="nl_db"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="edge_8" value="2-Way .txt Auto-Sync" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#f59e0b;strokeWidth=2;fontColor=#e2e8f0;fontSize=10;labelBackgroundColor=#0f172a;startArrow=block;startFill=1;" edge="1" parent="1" source="nl_services" target="nl_rg"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="edge_9" value="Shared Config &amp; Cache" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#f59e0b;strokeWidth=2;fontColor=#e2e8f0;fontSize=10;labelBackgroundColor=#0f172a;startArrow=block;startFill=1;" edge="1" parent="1" source="nl_services" target="nl_cfg"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="edge_10" value="Cross-App &amp; HTTPS/Telnet" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#a855f7;strokeWidth=2;fontColor=#e2e8f0;fontSize=10;labelBackgroundColor=#0f172a;startArrow=block;startFill=1;" edge="1" parent="1" source="nl_services" target="nl_peers"><mxGeometry relative="1" as="geometry"/></mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>
