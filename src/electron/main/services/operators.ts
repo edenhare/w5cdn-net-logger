@@ -1,7 +1,32 @@
+/**
+ * @file src/electron/main/services/operators.ts — Persistent operator roster CRUD and bulk CSV import/export service.
+ * @project W5CDN Net Logger (w5cdn-net-logger)
+ * @author Eden Blackfoot-Hare (Eden Hare), W5CDN
+ * @copyright Copyright (C) 2026 Eden Blackfoot-Hare (Eden Hare), W5CDN. All rights reserved.
+ * @license GPL-3.0-only
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, version 3 of the License.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program. If not, see <https://www.gnu.org/licenses/>.
+ */
 import { cleanSingleLine, csvSafeCell, normalizeCallsign, utcNowIso } from "../../shared/sanitize";
 import { ApiError, type OperatorRecord } from "../../shared/types";
 import { NetLoggerDb } from "../db";
 
+/**
+ * Lists operators.
+ * @param db — DB input parameter.
+ * @param query — query input parameter.
+ * @param limit — limit input parameter.
+ */
 export function listOperators(db: NetLoggerDb, query = "", limit = 100): OperatorRecord[] {
   const clamped = Math.min(500, Math.max(1, Math.floor(limit || 100)));
   const q = query.trim();
@@ -88,6 +113,11 @@ export function upsertOperator(
   return NetLoggerDb.mapOperator(db.queryOne("SELECT * FROM operators WHERE callsign = ?", [call])!);
 }
 
+/**
+ * Deletes operator.
+ * @param db — DB input parameter.
+ * @param rawCallsign — raw callsign input parameter.
+ */
 export function deleteOperator(db: NetLoggerDb, rawCallsign: string): void {
   const call = normalizeCallsign(rawCallsign);
   db.run("DELETE FROM operators WHERE callsign = ?", [call]);
@@ -95,6 +125,10 @@ export function deleteOperator(db: NetLoggerDb, rawCallsign: string): void {
   db.persist();
 }
 
+/**
+ * Handles escape CSV cell.
+ * @param val — val input parameter.
+ */
 function escapeCsvCell(val: unknown): string {
   const safe = csvSafeCell(val);
   if (/[",\r\n]/.test(safe)) {
@@ -103,6 +137,10 @@ function escapeCsvCell(val: unknown): string {
   return safe;
 }
 
+/**
+ * Exports operators CSV.
+ * @param db — DB input parameter.
+ */
 export function exportOperatorsCsv(db: NetLoggerDb): string {
   const headers = [
     "callsign",
@@ -149,6 +187,10 @@ export function exportOperatorsCsv(db: NetLoggerDb): string {
   return lines.join("\r\n") + "\r\n";
 }
 
+/**
+ * Parses CSV rows.
+ * @param csvText — CSV text input parameter.
+ */
 function parseCsvRows(csvText: string): string[][] {
   const rows: string[][] = [];
   let row: string[] = [];
@@ -216,6 +258,11 @@ const CSV_ALIASES: Record<string, string> = {
   comments: "notes",
 };
 
+/**
+ * Imports operators CSV.
+ * @param db — DB input parameter.
+ * @param csvText — CSV text input parameter.
+ */
 export function importOperatorsCsv(db: NetLoggerDb, csvText: string): {
   imported: number;
   updated: number;

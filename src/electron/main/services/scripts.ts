@@ -1,13 +1,41 @@
+/**
+ * @file src/electron/main/services/scripts.ts — On-Air NCS script template CRUD service with dynamic net placeholder interpolation.
+ * @project W5CDN Net Logger (w5cdn-net-logger)
+ * @author Eden Blackfoot-Hare (Eden Hare), W5CDN
+ * @copyright Copyright (C) 2026 Eden Blackfoot-Hare (Eden Hare), W5CDN. All rights reserved.
+ * @license GPL-3.0-only
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, version 3 of the License.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program. If not, see <https://www.gnu.org/licenses/>.
+ */
 import { cleanSingleLine, utcNowIso } from "../../shared/sanitize";
 import { ApiError, type ScriptRecord } from "../../shared/types";
 import { NetLoggerDb } from "../db";
 
+/**
+ * Lists scripts.
+ * @param db — DB input parameter.
+ */
 export function listScripts(db: NetLoggerDb): ScriptRecord[] {
   return db
     .queryAll("SELECT * FROM scripts ORDER BY is_default DESC, name ASC, id ASC")
     .map(NetLoggerDb.mapScript);
 }
 
+/**
+ * Creates script.
+ * @param db — DB input parameter.
+ * @param payload — payload input parameter.
+ */
 export function createScript(db: NetLoggerDb, payload: Record<string, unknown>): ScriptRecord {
   const name = cleanSingleLine(payload.name ?? "", 120);
   if (!name) throw new ApiError(422, "Script name is required");
@@ -56,6 +84,11 @@ export function updateScript(
   return NetLoggerDb.mapScript(db.queryOne("SELECT * FROM scripts WHERE id = ?", [scriptId])!);
 }
 
+/**
+ * Deletes script.
+ * @param db — DB input parameter.
+ * @param scriptId — script ID input parameter.
+ */
 export function deleteScript(db: NetLoggerDb, scriptId: number): void {
   db.run("DELETE FROM scripts WHERE id = ?", [scriptId]);
   if (db.changes() === 0) throw new ApiError(404, "Script not found");

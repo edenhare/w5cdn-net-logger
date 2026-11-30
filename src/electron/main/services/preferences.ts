@@ -1,3 +1,22 @@
+/**
+ * @file src/electron/main/services/preferences.ts — User preferences persistence and two-way synchronization with W5CDN/shared/config.txt.
+ * @project W5CDN Net Logger (w5cdn-net-logger)
+ * @author Eden Blackfoot-Hare (Eden Hare), W5CDN
+ * @copyright Copyright (C) 2026 Eden Blackfoot-Hare (Eden Hare), W5CDN. All rights reserved.
+ * @license GPL-3.0-only
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, version 3 of the License.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program. If not, see <https://www.gnu.org/licenses/>.
+ */
 import path from "node:path";
 import {
   SUITE_PREFERENCE_GROUPS,
@@ -50,6 +69,13 @@ import type { NetLoggerDb } from "../db";
 
 const WINDOWS_ABS_PATH_RE = /^[A-Za-z]:[\\/]|^\\\\/;
 
+/**
+ * Parses int setting.
+ * @param raw — raw input parameter.
+ * @param fallback — fallback input parameter.
+ * @param low — low input parameter.
+ * @param high — high input parameter.
+ */
 function parseIntSetting(raw: string | undefined, fallback: number, low: number, high: number): number {
   if (!raw) return fallback;
   const val = Number.parseInt(raw, 10);
@@ -57,6 +83,10 @@ function parseIntSetting(raw: string | undefined, fallback: number, low: number,
   return val >= low && val <= high ? val : fallback;
 }
 
+/**
+ * Parses JSON object.
+ * @param raw — raw input parameter.
+ */
 function parseJsonObject(raw: unknown): Record<string, unknown> {
   if (typeof raw === "string" && raw.trim()) {
     try {
@@ -74,6 +104,10 @@ function parseJsonObject(raw: unknown): Record<string, unknown> {
   return {};
 }
 
+/**
+ * Sanitizes net type defaults.
+ * @param raw — raw input parameter.
+ */
 export function sanitizeNetTypeDefaults(raw: unknown): Record<string, NetTypeDefaultEntry> {
   const data = parseJsonObject(raw);
   const out: Record<string, NetTypeDefaultEntry> = {};
@@ -90,6 +124,10 @@ export function sanitizeNetTypeDefaults(raw: unknown): Record<string, NetTypeDef
   return out;
 }
 
+/**
+ * Sanitizes NWS contact.
+ * @param raw — raw input parameter.
+ */
 export function sanitizeNwsContact(raw: unknown): NwsContactConfig {
   const data = parseJsonObject(raw);
   return {
@@ -106,6 +144,10 @@ export function sanitizeNwsContact(raw: unknown): NwsContactConfig {
   };
 }
 
+/**
+ * Computes digital target flags.
+ * @param cfg — cfg input parameter.
+ */
 export function computeDigitalTargetFlags(cfg: DigitalRoutingConfig): {
   push_method: "bpq_telnet" | "outbox";
   winlink_target_configured: boolean;
@@ -122,6 +164,10 @@ export function computeDigitalTargetFlags(cfg: DigitalRoutingConfig): {
   return { push_method, winlink_target_configured, packet_target_configured };
 }
 
+/**
+ * Sanitizes digital routing.
+ * @param raw — raw input parameter.
+ */
 export function sanitizeDigitalRouting(raw: unknown): DigitalRoutingConfig {
   const data = parseJsonObject(raw);
   let station_mode = String(data.station_mode ?? DEFAULT_DIGITAL_ROUTING.station_mode).trim().toLowerCase();
@@ -213,6 +259,11 @@ export function sanitizePanelLayout(
   return layout;
 }
 
+/**
+ * Gets operator call.
+ * @param db — DB input parameter.
+ * @param env — env input parameter.
+ */
 export function getOperatorCall(db: NetLoggerDb, env: Record<string, string | undefined> = process.env): string {
   const stored = (db.getStoredSettings().operator_call || "").trim().toUpperCase();
   if (stored) return stored;
@@ -252,6 +303,11 @@ export function getRadiogramsDir(
   return path.join(db.baseDir, "radiograms");
 }
 
+/**
+ * Gets digital outbox dir.
+ * @param db — DB input parameter.
+ * @param routing — routing input parameter.
+ */
 export function getDigitalOutboxDir(db: NetLoggerDb, routing?: DigitalRoutingConfig): string {
   const cfg = routing || sanitizeDigitalRouting(db.getStoredSettings().digital_routing);
   const configured = sanitizeFolderPath(cfg.outbox_dir || "");

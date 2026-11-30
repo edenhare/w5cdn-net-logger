@@ -1,7 +1,29 @@
+/**
+ * @file src/electron/shared/types.ts — Core TypeScript interfaces for nets, check-ins, operators, radiograms, scripts, and preferences.
+ * @project W5CDN Net Logger (w5cdn-net-logger)
+ * @author Eden Blackfoot-Hare (Eden Hare), W5CDN
+ * @copyright Copyright (C) 2026 Eden Blackfoot-Hare (Eden Hare), W5CDN. All rights reserved.
+ * @license GPL-3.0-only
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, version 3 of the License.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program. If not, see <https://www.gnu.org/licenses/>.
+ */
 import type { NetRollCallSort, NtsPrintLayout, SuitePreferenceGroupMeta } from "w5cdn-suite-core";
 
 export type { NetRollCallSort, NtsPrintLayout, SuitePreferenceGroupMeta };
 
+/**
+ * Data contract and TypeScript shape for theme name.
+ */
 export type ThemeName =
   | "shack-dark"
   | "night-red"
@@ -13,11 +35,26 @@ export type ThemeName =
   | "sky-breeze"
   | "high-contrast";
 
+/**
+ * Data contract and TypeScript shape for UI font name.
+ */
 export type UiFontName = "system" | "humanist" | "geometric" | "serif" | "mono";
+/**
+ * Data contract and TypeScript shape for mono font name.
+ */
 export type MonoFontName = "cascadia" | "consolas" | "courier";
+/**
+ * Data contract and TypeScript shape for script panel orientation.
+ */
 export type ScriptPanelOrientation = "vertical" | "horizontal";
+/**
+ * Data contract and TypeScript shape for script panel position.
+ */
 export type ScriptPanelPosition = "left" | "right" | "top" | "bottom";
 
+/**
+ * Data contract and TypeScript shape for checkin status.
+ */
 export type CheckinStatus =
   | "ACTIVE"
   | "SHORT_TIME"
@@ -28,7 +65,13 @@ export type CheckinStatus =
   | "LIAISON"
   | "CHECKED_OUT";
 
+/**
+ * Data contract and TypeScript shape for radiogram precedence.
+ */
 export type RadiogramPrecedence = "EMERGENCY" | "P" | "W" | "R";
+/**
+ * Data contract and TypeScript shape for radiogram status.
+ */
 export type RadiogramStatus =
   | "LISTED"
   | "ASSIGNED"
@@ -37,6 +80,9 @@ export type RadiogramStatus =
   | "BOOKED"
   | "CANCELLED";
 
+/**
+ * Data contract and TypeScript shape for net record.
+ */
 export interface NetRecord {
   id: number;
   name: string;
@@ -58,6 +104,9 @@ export interface NetRecord {
   checkins?: CheckinRecord[];
 }
 
+/**
+ * Data contract and TypeScript shape for checkin record.
+ */
 export interface CheckinRecord {
   id: number;
   net_id: number;
@@ -79,6 +128,9 @@ export interface CheckinRecord {
   updated_at: string;
 }
 
+/**
+ * Data contract and TypeScript shape for operator record.
+ */
 export interface OperatorRecord {
   callsign: string;
   name: string;
@@ -99,6 +151,9 @@ export interface OperatorRecord {
   cached_at: string;
 }
 
+/**
+ * Data contract and TypeScript shape for script record.
+ */
 export interface ScriptRecord {
   id: number;
   name: string;
@@ -108,6 +163,9 @@ export interface ScriptRecord {
   updated_at: string;
 }
 
+/**
+ * Data contract and TypeScript shape for radiogram record.
+ */
 export interface RadiogramRecord {
   id: number;
   net_id: number | null;
@@ -140,11 +198,17 @@ export interface RadiogramRecord {
   updated_at: string;
 }
 
+/**
+ * Data contract and TypeScript shape for panel layout entry.
+ */
 export interface PanelLayoutEntry {
   visible: boolean;
   position?: ScriptPanelPosition;
 }
 
+/**
+ * Data contract and TypeScript shape for net type default entry.
+ */
 export interface NetTypeDefaultEntry {
   name: string;
   frequency: string;
@@ -153,6 +217,9 @@ export interface NetTypeDefaultEntry {
   tone_offset: string;
 }
 
+/**
+ * Data contract and TypeScript shape for NWS contact config.
+ */
 export interface NwsContactConfig {
   wfo_name: string;
   phone: string;
@@ -163,6 +230,9 @@ export interface NwsContactConfig {
   reporting_notes: string;
 }
 
+/**
+ * Data contract and TypeScript shape for digital routing config.
+ */
 export interface DigitalRoutingConfig {
   winlink_enabled: boolean;
   packet_enabled: boolean;
@@ -199,6 +269,9 @@ export interface DigitalRoutingConfig {
   bpq_pass_set?: boolean;
 }
 
+/**
+ * Data contract and TypeScript shape for preferences response.
+ */
 export interface PreferencesResponse {
   theme: ThemeName;
   ui_font: UiFontName;
@@ -235,6 +308,62 @@ export interface PreferencesResponse {
   preference_groups?: readonly SuitePreferenceGroupMeta[];
 }
 
+/**
+ * Data contract and TypeScript shape for a single month bucket in NTS History.
+ */
+export interface NtsHistoryMonthBucket {
+  month: string;
+  month_label: string;
+  month_completed: boolean;
+  sessions_count: number;
+  checkins_count: number;
+  messages_count: number;
+  cancelled_count: number;
+  open_count: number;
+  operator_hours: number;
+  net_reports: RadiogramRecord[];
+  radiograms: RadiogramRecord[];
+}
+
+/**
+ * Data contract and TypeScript shape for `getNtsHistory()` response.
+ */
+export interface NtsHistoryResponse {
+  current_month: string;
+  total_messages: number;
+  total_net_reports: number;
+  total_cancelled: number;
+  months: NtsHistoryMonthBucket[];
+}
+
+/**
+ * Data contract and TypeScript shape for `buildMonthlyReportPreview()` response.
+ */
+export interface MonthlyNetReportPreviewResponse {
+  month: string;
+  month_label: string;
+  current_month: string;
+  month_completed: boolean;
+  can_finalize: boolean;
+  can_save_report: boolean;
+  sessions_count: number;
+  checkins_count: number;
+  traffic_count: number;
+  radiograms_count: number;
+  cancelled_radiograms_count: number;
+  operator_hours: number;
+  existing_report: RadiogramRecord | null;
+  validation_warnings: string[];
+  suggested_msg_number: string;
+  suggested_message_text: string;
+  suggested_check_count: number;
+  suggested_check_text: string;
+  operator_call: string;
+}
+
+/**
+ * Encapsulates API error state, persistence, and domain operations.
+ */
 export class ApiError extends Error {
   readonly status: number;
   constructor(status: number, detail: string) {

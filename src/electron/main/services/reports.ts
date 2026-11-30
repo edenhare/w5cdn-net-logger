@@ -1,3 +1,22 @@
+/**
+ * @file src/electron/main/services/reports.ts — Chronological Net Report, CSV, ADIF 3.1.4 (.adi), and FEMA ICS-214 Activity Log generator.
+ * @project W5CDN Net Logger (w5cdn-net-logger)
+ * @author Eden Blackfoot-Hare (Eden Hare), W5CDN
+ * @copyright Copyright (C) 2026 Eden Blackfoot-Hare (Eden Hare), W5CDN. All rights reserved.
+ * @license GPL-3.0-only
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, version 3 of the License.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program. If not, see <https://www.gnu.org/licenses/>.
+ */
 import { csvSafeCell, inferBandFromFreq, parseFrequencyMhz, utcNowIso } from "../../shared/sanitize";
 import type { CheckinRecord, NetRecord, RadiogramRecord } from "../../shared/types";
 import { computeOperatorHours } from "./nets";
@@ -8,6 +27,10 @@ const EVENT_CALL_RE = /^([A-Z]{1,2}\d[A-Z]{1,4}(?:\/[A-Z0-9]{1,4})?)(?:\s+|$)/i;
 const NWS_BODY_RE = /^(?:\[WX\]\s*)?NWS\s*:/i;
 const COMPACT_UTC_RE = /^(\d{2}):?(\d{2})Z?$/i;
 
+/**
+ * Escapes special HTML characters (`&`, `<`, `>`, `"`) for safe DOM interpolation.
+ * @param raw — raw input parameter.
+ */
 function escHtml(raw: string): string {
   return (raw || "")
     .replace(/&/g, "&amp;")
@@ -17,12 +40,21 @@ function escHtml(raw: string): string {
     .replace(/'/g, "&#39;");
 }
 
+/**
+ * Handles escape CSV cell.
+ * @param val — val input parameter.
+ */
 function escapeCsvCell(val: unknown): string {
   const safe = csvSafeCell(val);
   if (/[",\r\n]/.test(safe)) return `"${safe.replace(/"/g, '""')}"`;
   return safe;
 }
 
+/**
+ * Builds CSV export.
+ * @param net — net input parameter.
+ * @param checkins — checkins input parameter.
+ */
 export function buildCsvExport(net: NetRecord, checkins: CheckinRecord[]): string {
   const headers = [
     "Net Name",
@@ -82,6 +114,11 @@ export function buildCsvExport(net: NetRecord, checkins: CheckinRecord[]): strin
   return lines.join("\r\n") + "\r\n";
 }
 
+/**
+ * Handles ADIF field.
+ * @param tag — tag input parameter.
+ * @param value — value input parameter.
+ */
 function adifField(tag: string, value: string): string {
   const val = (value || "").trim();
   if (!val) return "";
@@ -89,6 +126,10 @@ function adifField(tag: string, value: string): string {
   return `<${tag}:${byteLen}>${val}`;
 }
 
+/**
+ * Handles map ADIF mode.
+ * @param rawMode — raw mode input parameter.
+ */
 function mapAdifMode(rawMode: string): [string, string] {
   const m = (rawMode || "FM").trim().toUpperCase();
   if (m === "LSB" || m === "USB") return ["SSB", m];
@@ -97,6 +138,10 @@ function mapAdifMode(rawMode: string): [string, string] {
   return [m || "FM", ""];
 }
 
+/**
+ * Parses ISO for ADIF.
+ * @param raw — raw input parameter.
+ */
 function parseIsoForAdif(raw: string | null | undefined): [string, string] {
   if (!raw) return ["", ""];
   const ms = Date.parse(raw);
@@ -111,6 +156,11 @@ function parseIsoForAdif(raw: string | null | undefined): [string, string] {
   return [`${yyyy}${mm}${dd}`, `${hh}${mi}${ss}`];
 }
 
+/**
+ * Builds ADIF export.
+ * @param net — net input parameter.
+ * @param checkins — checkins input parameter.
+ */
 export function buildAdifExport(net: NetRecord, checkins: CheckinRecord[]): string {
   const nowStr = utcNowIso().replace(/[-:T]/g, "").slice(0, 15).replace("Z", "");
   const lines = [
@@ -158,6 +208,11 @@ export function buildAdifExport(net: NetRecord, checkins: CheckinRecord[]): stri
   return lines.join("\n") + "\n";
 }
 
+/**
+ * Formats duration.
+ * @param startedAt — started at input parameter.
+ * @param endedAt — ended at input parameter.
+ */
 export function formatDuration(startedAt: string, endedAt: string | null): string {
   if (!startedAt) return "";
   const startMs = Date.parse(startedAt);
@@ -173,6 +228,10 @@ export function formatDuration(startedAt: string, endedAt: string | null): strin
   return `${secs}s`;
 }
 
+/**
+ * Handles ISO to hhmm.
+ * @param isoStr — ISO str input parameter.
+ */
 export function isoToHhmm(isoStr: string | null | undefined): [string, number | null] {
   const s = isoStr || "";
   if (s.length >= 16) {
@@ -189,6 +248,10 @@ export function isoToHhmm(isoStr: string | null | undefined): [string, number | 
   return ["--:--Z", null];
 }
 
+/**
+ * Handles radiogram time hhmm.
+ * @param rg — rg input parameter.
+ */
 export function radiogramTimeHhmm(rg: Partial<RadiogramRecord>): [string, number | null] {
   for (const field of [rg.received_at, rg.time_filed, rg.created_at]) {
     const raw = (field || "").trim();
@@ -207,12 +270,21 @@ export function radiogramTimeHhmm(rg: Partial<RadiogramRecord>): [string, number
   return ["--:--Z", null];
 }
 
+/**
+ * Handles default station location.
+ * @param c — c input parameter.
+ */
 function defaultStationLocation(c: CheckinRecord): string {
   if (c.qth.trim()) return c.qth.trim();
   if (c.county.trim() && c.state.trim()) return `${c.county.trim()}, ${c.state.trim()}`;
   return c.county.trim() || c.state.trim() || "Location N/A";
 }
 
+/**
+ * Handles extract event location.
+ * @param linesList — lines list input parameter.
+ * @param fallbackLocation — fallback location input parameter.
+ */
 function extractEventLocation(linesList: string[], fallbackLocation: string): [string, string[]] {
   let foundLoc = "";
   const cleaned: string[] = [];
@@ -230,6 +302,11 @@ function extractEventLocation(linesList: string[], fallbackLocation: string): [s
   return [foundLoc || fallbackLocation, cleaned];
 }
 
+/**
+ * Handles wrap text.
+ * @param text — text input parameter.
+ * @param width — width input parameter.
+ */
 export function wrapText(text: string, width: number): string[] {
   const words = (text || "").trim().split(/\s+/).filter(Boolean);
   if (!words.length) return [""];
@@ -248,6 +325,9 @@ export function wrapText(text: string, width: number): string[] {
   return lines;
 }
 
+/**
+ * Data contract and TypeScript shape for station report event.
+ */
 export interface StationReportEvent {
   sort_key: [number, number];
   sort_mins: number;
@@ -363,6 +443,11 @@ export function extractStationReportEvents(
   return events;
 }
 
+/**
+ * Formats station comment events block.
+ * @param events — events input parameter.
+ * @param maxWidth — max width input parameter.
+ */
 export function formatStationCommentEventsBlock(events: StationReportEvent[], maxWidth = 88): string[] {
   if (!events.length) return [];
   const callW = Math.max(8, ...events.map((e) => e.callsign.length));
@@ -553,6 +638,11 @@ export function buildSummaryExport(
   return lines.join("\n") + "\n";
 }
 
+/**
+ * Builds ICS214 text.
+ * @param net — net input parameter.
+ * @param checkins — checkins input parameter.
+ */
 export function buildIcs214Text(net: NetRecord, checkins: CheckinRecord[]): string {
   const opHours = computeOperatorHours(net, checkins);
   const events = extractStationReportEvents(net, checkins);
@@ -598,6 +688,11 @@ export function buildIcs214Text(net: NetRecord, checkins: CheckinRecord[]): stri
   return lines.join("\n") + "\n";
 }
 
+/**
+ * Builds ICS214 HTML.
+ * @param net — net input parameter.
+ * @param checkins — checkins input parameter.
+ */
 export function buildIcs214Html(net: NetRecord, checkins: CheckinRecord[]): string {
   const opHours = computeOperatorHours(net, checkins);
   const events = extractStationReportEvents(net, checkins);

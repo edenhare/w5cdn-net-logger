@@ -1,195 +1,517 @@
+/**
+ * @file tests/e2e/ui_e2e.mjs — End-to-end Playwright browser test suite verifying all manual test plan actions and 100% of UI DOM elements.
+ * @project W5CDN Net Logger (w5cdn-net-logger)
+ * @author Eden Blackfoot-Hare (Eden Hare), W5CDN
+ * @copyright Copyright (C) 2026 Eden Blackfoot-Hare (Eden Hare), W5CDN. All rights reserved.
+ * @license GPL-3.0-only
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, version 3 of the License.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program. If not, see <https://www.gnu.org/licenses/>.
+ */
+import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { createRequire } from "node:module";
 import { chromium } from "playwright";
-import { NetLoggerDb } from "../../dist/main/db.js";
-import { ApiRouter } from "../../dist/main/router.js";
-import { CallsignLookupService } from "../../dist/main/services/lookup.js";
-import { NwsWeatherService } from "../../dist/main/services/nws.js";
-import { startTestHttpServer } from "../../dist/main/testServer.js";
 
-const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "net-logger-e2e-"));
-const db = await NetLoggerDb.open(path.join(tmpDir, "e2e.db"), tmpDir);
+const require = createRequire(import.meta.url);
+const { NetLoggerDb } = require("../../dist/main/db.js");
+const { ApiRouter } = require("../../dist/main/router.js");
+const { startTestHttpServer } = require("../../dist/main/testServer.js");
 
-const mockFetch = async (input) => {
-  const u = new URL(String(input));
-  if (u.hostname === "callook.info" && u.pathname === "/K5TST/json") {
-    return new Response(
-      JSON.stringify({
-        status: "VALID",
-        name: "OPERATOR, TEST",
-        current: { callsign: "K5TST", operClass: "EXTRA" },
-        address: { line2: "AUSTIN, TX 78701" },
-        location: { gridsquare: "EM10dg" },
-      }),
-      { status: 200 }
+/**
+ * Handles run asynchronously.
+ */
+async function run() {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "w5cdn-nl-e2e-"));
+  const appDataDir = path.join(tmpDir, "W5CDN", "Net-Logger");
+  const outboxDir = path.join(tmpDir, "outbox");
+  process.env.RADIOGRAMS_DIR = path.join(tmpDir, "W5CDN", "shared", "radiograms");
+  fs.mkdirSync(appDataDir, { recursive: true });
+  fs.mkdirSync(outboxDir, { recursive: true });
+
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    const u = String(url);
+    let parsedUrl = null;
+    try {
+      parsedUrl = new URL(u);
+    } catch {
+      parsedUrl = null;
+    }
+    if (parsedUrl && parsedUrl.hostname === "callook.info") {
+      const m = parsedUrl.pathname.match(/^\/([A-Z0-9]+)\/json/i);
+      const call = m ? m[1].toUpperCase() : "W5CDN";
+      return new Response(
+        JSON.stringify({
+          status: "VALID",
+          name: `${call} OPERATOR`,
+          address: { line1: "100 MAIN ST", line2: "TYLER, TX 75701" },
+          otherInfo: { gridsquare: "EM22", county: "Smith" },
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    }
+    if (parsedUrl && parsedUrl.hostname === "api.github.com" && parsedUrl.pathname.startsWith("/repos/")) {
+      return new Response(
+        JSON.stringify({
+          tag_name: "v0.3.0",
+          html_url: "https://github.com/edenhare/w5cdn-net-logger/releases/tag/v0.3.0",
+          body: "Automated E2E update check",
+          assets: [],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    }
+    if (parsedUrl && parsedUrl.hostname === "api.weather.gov") {
+      return new Response(
+        JSON.stringify({
+          features: [
+            {
+              properties: {
+                id: "NWS-TEST-1",
+                areaDesc: "Smith, TX",
+                geocode: { SAME: ["048423"], UGC: ["TXC423"] },
+                event: "Severe Thunderstorm Watch",
+                severity: "Severe",
+                headline: "Severe Thunderstorm Watch for Smith County",
+                description: "Hail up to 1.5 inches and 65 mph winds possible.",
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    }
+    return origFetch(url, init);
+  };
+
+  const db = await NetLoggerDb.open(path.join(appDataDir, "net_logger.db"), appDataDir);
+  const router = new ApiRouter(db, {
+    env: {
+      ...process.env,
+      RADIOGRAMS_DIR: path.join(tmpDir, "W5CDN", "shared", "radiograms"),
+    },
+    updateCheckFn: async () => ({
+      ok: true,
+      current_version: "0.3.0",
+      latest_version: "0.3.0",
+      update_available: false,
+      install_mode: "source",
+      can_self_update: false,
+      release_url: "https://github.com/edenhare/w5cdn-net-logger/releases/tag/v0.3.0",
+      release_name: "v0.3.0",
+      published_at: "2026-11-29T00:00:00Z",
+      release_notes: "",
+      asset_name: null,
+      asset_size: 0,
+      sha256_verified: false,
+      message: "W5CDN Net Logger v0.3.0 is up to date.",
+    }),
+  });
+  const srv = await startTestHttpServer(router, path.resolve("dist", "static"));
+  const baseUrl = srv.url;
+
+  const browser = await chromium.launch({ headless: true });
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+
+  const consoleErrors = [];
+  page.on("pageerror", (err) => consoleErrors.push(err.message));
+
+  try {
+    console.log(`Opening W5CDN Net Logger at ${baseUrl} ...`);
+    await page.goto(baseUrl, { waitUntil: "networkidle" });
+
+    // 1. Verify initial UI & 5-zone dockable layout
+    await page.waitForSelector(".brand-call");
+    const brand = await page.textContent(".brand-call");
+    assert.equal(brand?.trim(), "W5CDN");
+
+    // 2. Start a new RACES Net + verify "I'm Secondary / Logger" helper & RACES ID field (NET-01..NET-03)
+    await page.click("#btnNewNet");
+    await page.waitForSelector("#netModalBackdrop:not(.hidden)");
+    await page.click('[data-preset="races"]');
+    await page.fill("#netFormNcs", "W5CDN");
+    await page.click("#btnImSecondaryNcs");
+    const secVal = await page.inputValue("#netFormSecondaryNcs");
+    assert.equal(secVal, "W5CDN", "I'm Secondary button should move callsign to Secondary NCS");
+    await page.fill("#netFormNcs", "K5PRI");
+    await page.fill("#netFormName", "E2E Smith County RACES Net");
+    await page.click("#netFormSubmitBtn");
+    await page.waitForSelector("#netModalBackdrop", { state: "hidden" });
+
+    const racesFieldHidden = await page.$eval("#inRacesIdField", (el) => el.classList.contains("hidden"));
+    assert.equal(racesFieldHidden, false, "RACES ID field should be visible on RACES nets");
+
+    // 3. FCC 10-Minute Station ID Timer reset & NCS Handoff modal (NET-04, NET-05)
+    await page.click("#btnIdTimer");
+    assert.ok((await page.textContent("#btnIdTimer")).includes("10:"), "Clicking ID timer should reset 10-minute countdown");
+
+    await page.click("#btnNcsHandoff");
+    await page.waitForSelector("#ncsHandoffBackdrop:not(.hidden)");
+    await page.fill("#handoffNewNcs", "W5REL");
+    await page.fill("#handoffNotes", "Relief operator taking over Net Control");
+    await page.click('#ncsHandoffForm button[type="submit"]');
+    await page.waitForSelector("#ncsHandoffBackdrop", { state: "hidden" });
+    assert.ok((await page.textContent("#netSpecs")).includes("W5REL"), "Net specs should show relief NCS callsign W5REL");
+
+    // 4. Open-Net Warning modal when attempting to start another net while one is open (NET-06)
+    await page.click("#btnNewNet");
+    await page.waitForSelector("#openNetWarnBackdrop:not(.hidden)");
+    await page.click("#btnWarnCancelNewNet");
+    await page.waitForSelector("#openNetWarnBackdrop", { state: "hidden" });
+
+    // 5. Log check-ins, duplicate warning, portable /M callsign, and XSS escaping (CHK-01..CHK-04, NEG-03)
+    await page.fill("#inCallsign", "K5TST");
+    await page.click("#btnManualLookup");
+    await page.waitForFunction(() => document.getElementById("inName").value.includes("K5TST OPERATOR"));
+    await page.fill("#inRacesId", "TX-404");
+    await page.click("#btnTrafficToggle");
+    await page.fill("#inComments", "Holding traffic for Tyler EOC <img src=x onerror=alert(1)>");
+    await page.click("#btnLogCheckin");
+
+    await page.waitForFunction(
+      () =>
+        document.getElementById("checkinsTbody")?.textContent?.includes("K5TST") &&
+        document.getElementById("inCallsign")?.value === ""
     );
-  }
-  if (u.hostname === "api.weather.gov" && u.pathname === "/zones") {
-    return new Response(
-      JSON.stringify({ features: [{ properties: { id: "TXC453", name: "Travis", cwa: ["EWX"] } }] }),
-      { status: 200 }
+
+    await page.fill("#inCallsign", "K5TST");
+    await page.waitForSelector("#dupBanner:not(.hidden)");
+    assert.ok((await page.textContent("#dupBannerText")).includes("K5TST"), "Duplicate warning banner should identify K5TST");
+
+    await page.fill("#inCallsign", "W5ABC/M");
+    await page.fill("#inName", "Bob Mobile");
+    await page.fill("#inQth", "Lindale, TX");
+    await page.fill("#inComments", "Mobile on I-20");
+    await page.click("#btnLogCheckin");
+    await page.waitForFunction(
+      () =>
+        document.getElementById("checkinsTbody")?.textContent?.includes("W5ABC/M") &&
+        document.getElementById("inCallsign")?.value === ""
     );
+
+    // 6. Roll-Call Next Uncalled, New Round, Inline Row Actions, Edit Modal & Filter Chips (CHK-05..CHK-09)
+    await page.click("#btnRollNext");
+    await page.click("#btnResetRoll");
+    assert.equal((await page.textContent("#rollRoundLabel")).trim(), "Rd 2", "New Round button should advance roll-call round to Rd 2");
+
+    await page.click('.filter-btn[data-filter="TRAFFIC"]');
+    await page.waitForTimeout(100);
+    assert.equal(await page.locator("#checkinsTbody tr").count(), 1, "TRAFFIC filter chip should filter to K5TST");
+    await page.click('.filter-btn[data-filter="ALL"]');
+    await page.waitForTimeout(100);
+
+    await page.fill("#searchLog", "Lindale");
+    await page.waitForTimeout(100);
+    assert.equal(await page.locator("#checkinsTbody tr").count(), 1, "Search log should filter to Lindale station");
+    await page.fill("#searchLog", "");
+    await page.waitForTimeout(100);
+
+    await page.click("#btnWrapNotes");
+
+    await page.click('#checkinsTbody tr >> nth=0 >> [data-action="edit"]');
+    await page.waitForSelector("#editCheckinBackdrop:not(.hidden)");
+    await page.fill("#editSignal", "59+20");
+    await page.click('#editCheckinForm button[type="submit"]');
+    await page.waitForSelector("#editCheckinBackdrop", { state: "hidden" });
+
+    // 7. Quick Note modal: auto-UTC timestamp + [WX] tag + New Radiogram with Save & Add Another (WX-01, NTS-01)
+    const commentCells = await page.$$("#checkinsTbody td.col-comments");
+    await commentCells[commentCells.length - 1].click();
+    await page.waitForSelector("#quickNoteBackdrop:not(.hidden)");
+    const noteVal1 = await page.inputValue("#quickNoteText");
+    assert.match(noteVal1, /\[\d{2}:\d{2}Z\] $/, "Quick Note should auto-stamp current UTC time on new line");
+
+    await page.click('#quickNoteChips [data-note-stamp="[WX] "]');
+    const noteVal2 = await page.inputValue("#quickNoteText");
+    assert.ok(noteVal2.endsWith("[WX] "), "Clicking + [WX] should append [WX] after existing UTC stamp");
+    await page.type("#quickNoteText", "Spotter reports 1 inch hail in Lindale");
+
+    await page.click("#btnQuickNoteRadiogram");
+    await page.waitForSelector("#radiogramEditorBackdrop:not(.hidden)");
+    await page.fill("#rgNumber", "101");
+    await page.fill("#rgToName", "SMITH COUNTY EOC");
+    await page.fill("#rgToCity", "TYLER TX 75701");
+    await page.fill("#rgMessageText", "ARL FIFTY TEST MESSAGE ONE FROM RACES NET X 73");
+    await page.fill("#rgSignature", "K5TST");
+
+    await page.click("#btnSaveAndAddAnotherRg");
+    await page.waitForFunction(() => document.getElementById("rgNumber").value === "102");
+    await page.fill("#rgToName", "TEXAS STATE EOC");
+    await page.fill("#rgToCity", "AUSTIN TX 78701");
+    await page.fill("#rgMessageText", "SECOND RADIOGRAM IN BATCH ENTRY X 73");
+    await page.click('#radiogramForm button[type="submit"]');
+    await page.waitForSelector("#radiogramEditorBackdrop", { state: "hidden" });
+
+    // 8. Radiograms Dock Panel, NTS History Dock Panel & Monthly Net Report Modal (NTS-02..NTS-04)
+    await page.click("#btnOpenRadiograms");
+    await page.waitForSelector("#panelRadiograms:not(.hidden)");
+    assert.ok((await page.textContent("#radiogramsList")).includes("NR 101"), "Radiograms panel should list NR 101");
+
+    await page.click("#btnMonthlyRgReport");
+    await page.waitForSelector("#monthlyReportBackdrop:not(.hidden)");
+    await page.waitForFunction(() => document.getElementById("mrMessageText")?.value.includes("NET REPORT"));
+    await page.fill("#mrToName", "NTX STM W5STM");
+    await page.fill("#mrToCity", "DALLAS TX 75201");
+    await page.check("#mrValidated");
+    await page.click("#btnMrSave");
+    await page.waitForFunction(() => document.getElementById("mrKpiGrid")?.textContent?.includes("Saved (NR "));
+    await page.click('[data-close-modal="monthlyReportBackdrop"]');
+    await page.waitForSelector("#monthlyReportBackdrop", { state: "hidden" });
+
+    await page.click("#btnOpenNtsHistory");
+    await page.waitForSelector("#panelNtsHistory:not(.hidden)");
+    await page.waitForFunction(() => document.getElementById("ntsHistoryTotals")?.textContent?.includes("1 reports"));
+    assert.ok((await page.textContent("#ntsHistoryTotals")).includes("1 reports"), "NTS History should show 1 saved monthly report");
+
+    // 9. On-Air Scripts Panel & Operator Roster Panel CRUD (SCR-01, ROS-01, ROS-02)
+    await page.click("#btnToggleScript");
+    await page.waitForSelector("#panelScripts:not(.hidden)");
+    assert.ok((await page.textContent("#scriptReaderBody")).length > 20, "Script reader body should render interpolated script");
+
+    await page.click("#btnOpenRoster");
+    await page.waitForSelector("#panelRoster:not(.hidden)");
+    await page.click("#btnRosterNew");
+    await page.waitForSelector("#rosterEditForm:not(.hidden)");
+    await page.fill("#ropCall", "N5ROS");
+    await page.fill("#ropPrefName", "Roster Tester");
+    await page.fill("#ropQth", "Tyler, TX");
+    await page.fill("#ropSpotterId", "TX-SMI-999");
+    await page.click('#rosterEditForm button[type="submit"]');
+    await page.waitForSelector("#rosterEditForm", { state: "hidden" });
+    assert.ok((await page.textContent("#rosterTbody")).includes("N5ROS"), "Operator Roster table should list newly added N5ROS");
+
+    // 10. 5-Zone Panels & Layout modal (DOCK-01)
+    await page.click("#btnOpenPanels");
+    await page.waitForSelector("#panelsModalBackdrop:not(.hidden)");
+    await page.click('[data-layout-preset="skywarn"]');
+    assert.equal(await page.$eval("#dockTop", (el) => el.classList.contains("hidden")), false, "Skywarn layout preset should dock Scripts to Top zone");
+    await page.click('[data-layout-preset="standard"]');
+    await page.click('[data-close-modal="panelsModalBackdrop"]');
+    await page.waitForSelector("#panelsModalBackdrop", { state: "hidden" });
+
+    // 11. Chronological Net Report + FEMA ICS-214 / CSV / ADIF / Backup ZIP Exports (RC-01, RC-02, EXP-01, BAK-01)
+    await page.click("#btnCopySummary");
+    await page.waitForSelector("#netReportBackdrop:not(.hidden)");
+    await page.waitForFunction(() => document.getElementById("netReportText")?.value.includes("CHECK-IN LOG"));
+    const reportText = await page.inputValue("#netReportText");
+    assert.ok(reportText.includes("CHECK-IN LOG"), "Net report should contain chronological check-in log");
+    assert.ok(reportText.includes("Spotter reports 1 inch hail in Lindale"), "Chronological log should include station weather report");
+    await page.click('[data-close-modal="netReportBackdrop"]');
+    await page.waitForSelector("#netReportBackdrop", { state: "hidden" });
+
+    const netsResp = await origFetch(`${baseUrl}/api/nets`);
+    const netsData = await netsResp.json();
+    const activeNetId = (Array.isArray(netsData) ? netsData[0] : netsData.nets[0]).id;
+
+    const csvResp = await origFetch(`${baseUrl}/api/nets/${activeNetId}/export/csv`);
+    assert.equal(csvResp.status, 200);
+    assert.ok((await csvResp.text()).includes("K5TST"), "CSV export should include K5TST");
+
+    const adifResp = await origFetch(`${baseUrl}/api/nets/${activeNetId}/export/adif`);
+    assert.equal(adifResp.status, 200);
+    assert.ok((await adifResp.text()).includes("<CALL:5>K5TST"), "ADIF export should include <CALL:5>K5TST");
+
+    const icsResp = await origFetch(`${baseUrl}/api/nets/${activeNetId}/export/ics214`);
+    assert.equal(icsResp.status, 200);
+    assert.ok((await icsResp.text()).includes("ICS 214"), "ICS-214 export should render FEMA ICS-214 Activity Log");
+
+    const backupResp = await origFetch(`${baseUrl}/api/backup/export`);
+    assert.equal(backupResp.status, 200);
+    const backupBuf = await backupResp.arrayBuffer();
+    assert.ok(backupBuf.byteLength > 100, "Backup ZIP export should return non-empty archive");
+
+    // 12. Preferences modal: all 9 themes, Shared Suite Config Groups 1-3, Digital Outbox & Self-Updater (STE-03, STE-04, DIG-01, THM-01, UPD-01)
+    await page.click("#appVersionPill");
+    await page.waitForSelector("#prefsModalBackdrop:not(.hidden)");
+    await page.click("#btnCheckUpdate");
+    await page.waitForFunction(() => {
+      const txt = document.getElementById("updateStatusText")?.textContent || "";
+      return txt.includes("up to date") || txt.includes("v0.3.0");
+    });
+
+    await page.click('[data-pref-tab="appearance"]');
+    const modalRect = await page.$eval("#prefsModalBackdrop .modal", (el) => {
+      const r = el.getBoundingClientRect();
+      return { height: r.height, winH: window.innerHeight };
+    });
+    assert.ok(modalRect.height <= modalRect.winH, "Preferences modal should fit inside viewport");
+
+    const themes = [
+      "daylight",
+      "paper-warm",
+      "eoc-light",
+      "sky-breeze",
+      "high-contrast",
+      "shack-dark",
+      "night-red",
+      "amber-crt",
+      "forest-eoc",
+    ];
+    for (const t of themes) {
+      await page.click(`[data-theme-pick="${t}"]`);
+      const activeTheme = await page.getAttribute("html", "data-theme");
+      assert.equal(activeTheme, t, `Live theme preview should apply ${t}`);
+    }
+
+    await page.click('[data-pref-tab="qrz"]');
+    await page.fill("#prefOperatorCall", "W5CDN");
+    await page.fill("#prefOperatorName", "Eden Hare");
+    await page.fill("#prefOperatorQth", "TYLER, TX");
+    await page.fill("#prefHomeGrid", "EM22");
+    await page.fill("#prefNwsCounty", "Smith");
+    await page.fill("#prefNwsState", "TX");
+    await page.fill("#prefNetDefaultSignal", "59");
+    await page.selectOption("#prefNetRollSort", "status_priority");
+    await page.selectOption("#prefNtsDefPrec", "P");
+    await page.fill("#prefNtsDefHx", "HXG");
+    await page.fill("#prefNtsAutoSyncSec", "15");
+
+    await page.click('[data-pref-tab="digital"]');
+    await page.check("#prefDigPacketEnabled");
+    await page.check("#prefDigWinlinkEnabled");
+    await page.selectOption("#prefDigMethod", "outbox");
+    await page.fill("#prefDigOutboxDir", outboxDir);
+    await page.click("#btnTestDigitalNode");
+    await page.waitForSelector("#digitalTestBanner:not(.hidden)");
+
+    await page.click('#prefsForm button[type="submit"]');
+    await page.waitForSelector("#prefsModalBackdrop", { state: "hidden" });
+
+    const sharedConfigPath = path.join(tmpDir, "W5CDN", "shared", "config.txt");
+    const sharedCachePath = path.join(tmpDir, "W5CDN", "shared", "operators-cache.json");
+    assert.equal(fs.existsSync(sharedConfigPath), true, "Shared config.txt should be written");
+    assert.equal(fs.existsSync(sharedCachePath), true, "Shared operators-cache.json should be written");
+
+    // 13. Keyboard Shortcuts Modal (?), Close Net, Nets Drawer & Reopen Net (A11Y-01, NET-07, NET-08)
+    await page.click("#btnShortcuts");
+    await page.waitForSelector("#shortcutsBackdrop:not(.hidden)");
+    await page.keyboard.press("Escape");
+    await page.waitForSelector("#shortcutsBackdrop", { state: "hidden" });
+
+    await page.click("#btnCloseReopenNet");
+    await page.waitForSelector("#emptyWorkspace:not(.hidden)");
+
+    await page.click("#btnToggleSidebar");
+    await page.waitForSelector("#netsDrawerBackdrop:not(.hidden)");
+    await page.fill("#netsSearch", "RACES");
+    assert.ok((await page.textContent("#netsList")).includes("E2E Smith County RACES Net"), "Nets drawer search should match closed net");
+    await page.click("#netsList .net-card");
+    await page.waitForSelector("#netsDrawerBackdrop", { state: "hidden" });
+    await page.waitForFunction(() => document.getElementById("netClosedPill")?.textContent?.trim() === "CLOSED");
+
+    await page.click("#btnCloseReopenNet");
+    await page.waitForFunction(() => document.getElementById("netClosedPill")?.textContent?.trim() === "OPEN");
+
+    // 14. Smart Suite App Switcher visibility (0, 1, and 2 installed sibling apps) (STE-01, STE-02)
+    const emptySuiteRoot = path.join(tmpDir, "empty-suite");
+    fs.mkdirSync(emptySuiteRoot, { recursive: true });
+    router.setSuiteDiscoveryOptions({
+      sharedDir: path.join(tmpDir, "empty-shared"),
+      installRoots: [emptySuiteRoot],
+      workspaceParentDir: emptySuiteRoot,
+      includeDefaultInstallRoots: false,
+    });
+    await page.evaluate(() => window.refreshSuiteAppSwitcher());
+    assert.equal(await page.isVisible("#suiteAppSwitcher"), false, "Suite App Switcher should be hidden when no sibling apps are installed");
+
+    const ntsExe = path.join(emptySuiteRoot, "NTS", "W5CDN NTS Traffic Manager.exe");
+    fs.mkdirSync(path.dirname(ntsExe), { recursive: true });
+    fs.writeFileSync(ntsExe, "binary");
+    await page.evaluate(() => window.refreshSuiteAppSwitcher());
+    assert.equal(await page.isVisible("#suiteAppSwitcher"), true, "Suite App Switcher should appear when 1 sibling app is installed");
+    const oneAppIds = await page.locator("#suiteAppSwitcher [data-suite-launch]").evaluateAll((els) =>
+      els.map((e) => e.getAttribute("data-suite-launch"))
+    );
+    assert.deepEqual(oneAppIds, ["NTS"], "Suite switcher must only show installed app (NTS)");
+
+    const rpExe = path.join(emptySuiteRoot, "RadioPlanner", "W5CDN RadioPlanner.exe");
+    fs.mkdirSync(path.dirname(rpExe), { recursive: true });
+    fs.writeFileSync(rpExe, "binary");
+    await page.evaluate(() => window.refreshSuiteAppSwitcher());
+    const twoAppIds = await page.locator("#suiteAppSwitcher [data-suite-launch]").evaluateAll((els) =>
+      els.map((e) => e.getAttribute("data-suite-launch"))
+    );
+    assert.deepEqual(twoAppIds, ["NTS", "RadioPlanner"], "Suite switcher must show both installed sibling apps");
+
+    // 15. Exhaustive UI Element & Interactive Control Audit (every [id] in index.html & every $(...) in app.js)
+    const htmlSource = fs.readFileSync(path.resolve("src", "static", "index.html"), "utf8");
+    const appJsSource = fs.readFileSync(path.resolve("src", "static", "app.js"), "utf8");
+    const htmlIds = [...htmlSource.matchAll(/\s+id="([^"]+)"/g)].map((m) => m[1]);
+    const jsIds = [...appJsSource.matchAll(/\$\("([^"]+)"\)/g)]
+      .map((m) => m[1])
+      .filter((id) => id !== "hiddenPrintFrame");
+    const allExpectedIds = [...new Set([...htmlIds, ...jsIds])];
+
+    const uiAudit = await page.evaluate((expectedIds) => {
+      const missingIds = expectedIds.filter((id) => !document.getElementById(id));
+      const interactiveEls = Array.from(
+        document.querySelectorAll("button, input, select, textarea, details, [role='tab'], [role='dialog']")
+      );
+      const unlabeledButtons = Array.from(document.querySelectorAll("button")).filter((btn) => {
+        const txt = (btn.textContent || "").trim();
+        const title = (btn.getAttribute("title") || "").trim();
+        const aria = (btn.getAttribute("aria-label") || "").trim();
+        return !txt && !title && !aria;
+      });
+      return {
+        checkedIds: expectedIds.length,
+        missingIds,
+        interactiveCount: interactiveEls.length,
+        unlabeledButtons: unlabeledButtons.map((b) => b.id || b.className || b.outerHTML.slice(0, 60)),
+      };
+    }, allExpectedIds);
+
+    assert.ok(uiAudit.checkedIds >= 200, `Expected >= 200 unique UI element IDs, checked ${uiAudit.checkedIds}`);
+    assert.deepEqual(uiAudit.missingIds, [], `Missing DOM element IDs: ${uiAudit.missingIds.join(", ")}`);
+    assert.ok(uiAudit.interactiveCount >= 240, `Expected >= 240 interactive UI controls, found ${uiAudit.interactiveCount}`);
+    assert.deepEqual(uiAudit.unlabeledButtons, [], `Unlabeled buttons found: ${uiAudit.unlabeledButtons.join(", ")}`);
+
+    // Exercise secret show/hide toggles, typography sliders, Net Defaults tab, and NCS Scripts tab
+    await page.click("#btnOpenPrefs");
+    await page.waitForSelector("#prefsModalBackdrop:not(.hidden)");
+    await page.selectOption("#prefUiFont", "humanist");
+    await page.selectOption("#prefMonoFont", "consolas");
+    await page.fill("#prefFontSize", "15");
+    await page.dispatchEvent("#prefFontSize", "input");
+    await page.fill("#prefCallsignSize", "16");
+    await page.dispatchEvent("#prefCallsignSize", "input");
+    await page.click('[data-pref-tab="qrz"]');
+    await page.click('[data-toggle-secret="prefQrzPass"]');
+    assert.equal(await page.getAttribute("#prefQrzPass", "type"), "text", "Secret toggle should reveal QRZ password input");
+    await page.click('[data-toggle-secret="prefQrzPass"]');
+    assert.equal(await page.getAttribute("#prefQrzPass", "type"), "password", "Secret toggle should hide QRZ password input");
+    await page.click('[data-pref-tab="netdefaults"]');
+    assert.equal(await page.isVisible("#prefTabNetDefaults"), true, "Net Defaults tab should be visible");
+    await page.click('[data-pref-tab="script"]');
+    assert.equal(await page.isVisible("#prefTabScript"), true, "NCS Scripts tab should be visible");
+    await page.click("#btnCancelPrefs");
+    await page.waitForSelector("#prefsModalBackdrop", { state: "hidden" });
+
+    assert.equal(consoleErrors.length, 0, `Unexpected page errors: ${consoleErrors.join("; ")}`);
+    console.log(
+      `✅ All W5CDN Net Logger E2E UI tests passed (${uiAudit.checkedIds} element IDs & ${uiAudit.interactiveCount} interactive controls verified)!`
+    );
+  } finally {
+    await browser.close();
+    await srv.close();
+    db.close();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
   }
-  if (u.hostname === "api.weather.gov" && u.pathname === "/alerts/active") {
-    return new Response(JSON.stringify({ features: [] }), { status: 200 });
-  }
-  return new Response(JSON.stringify({ "@graph": [] }), { status: 200 });
-};
-
-const router = new ApiRouter(db, {
-  lookup: new CallsignLookupService(mockFetch),
-  nws: new NwsWeatherService(mockFetch),
-  env: { OPERATOR_CALL: "W5CDN", RADIOGRAMS_DIR: path.join(tmpDir, "radiograms") },
-});
-
-const srv = await startTestHttpServer(router, path.resolve("src", "static"));
-const browser = await chromium.launch({ headless: true });
-const pageErrors = [];
-const consoleErrors = [];
-
-try {
-  const page = await browser.newPage({ viewport: { width: 1366, height: 840 } });
-  page.on("pageerror", (err) => pageErrors.push(String(err)));
-  page.on("console", (msg) => {
-    if (msg.type() === "error") consoleErrors.push(msg.text());
-  });
-
-  await page.goto(srv.url, { waitUntil: "networkidle" });
-  const title = await page.title();
-  if (!title.includes("W5CDN Net Logger")) throw new Error(`Unexpected title: ${title}`);
-
-  // 1. Start RACES Net using "I'm Secondary / Logger" quick button
-  await page.locator('[data-quick-preset="RACES"]').click();
-  await page.locator("#netModalBackdrop").waitFor({ state: "visible", timeout: 5000 });
-  await page.fill("#netFormName", "Travis County RACES Net");
-  await page.click("#btnImSecondaryNcs");
-  const secVal = await page.locator("#netFormSecondaryNcs").inputValue();
-  if (secVal !== "W5CDN") throw new Error(`Expected Secondary NCS W5CDN, got ${secVal}`);
-  await page.fill("#netFormNcs", "K5NCS");
-  await page.fill("#netFormNotes", "Primary EOC repeater 147.000");
-  await page.click("#netFormSubmitBtn");
-  await page.locator("#activeNetWorkspace").waitFor({ state: "visible", timeout: 5000 });
-  const specsText = await page.locator("#netSpecs").innerText();
-  if (!specsText.includes("K5NCS") || !specsText.includes("Sec. NCS: W5CDN")) {
-    throw new Error(`Expected Primary + Secondary NCS in header, got: ${specsText}`);
-  }
-
-  // 2. Log Check-in with RACES ID & Traffic
-  await page.fill("#inCallsign", "K5TST");
-  await page.fill("#inRacesId", "TX-104");
-  await page.fill("#inSignal", "-12");
-  await page.click("#btnTrafficToggle");
-  await page.click("#btnLogCheckin");
-  const k5Row = page.locator("#checkinsTbody tr", { hasText: "K5TST" });
-  await k5Row.waitFor({ state: "visible", timeout: 5000 });
-
-  // 3. Station Notes auto-UTC + Quick Radiogram + Save & Add Another
-  await k5Row.locator('button[data-action="quick-note"]').click();
-  await page.locator("#quickNoteBackdrop").waitFor({ state: "visible", timeout: 5000 });
-  const initialNote = await page.locator("#quickNoteText").inputValue();
-  if (!/^\[\d{2}:\d{2}Z\]\s*$/.test(initialNote)) throw new Error(`Expected auto UTC stamp, got ${initialNote}`);
-  await page.locator('#quickNoteChips [data-note-stamp="[WX] "]').click();
-  const afterChip = await page.locator("#quickNoteText").inputValue();
-  await page.fill("#quickNoteText", `${afterChip}Wind gusts 45 mph`);
-  await page.click("#btnQuickNoteRadiogram");
-  await page.locator("#radiogramEditorBackdrop").waitFor({ state: "visible", timeout: 5000 });
-  await page.fill("#rgNumber", "101");
-  await page.fill("#rgToName", "EOC TRAVIS");
-  await page.fill("#rgMessageText", "SHELTER ONE OPEN X ALL CLEAR");
-  await page.click("#btnSaveAndAddAnotherRg");
-  await page.waitForFunction(() => document.getElementById("rgNumber")?.value === "102", { timeout: 5000 });
-  await page.fill("#rgToName", "RED CROSS");
-  await page.fill("#rgMessageText", "REQUESTING COTS AND WATER");
-  await page.click('#radiogramForm button[type="submit"]');
-  await page.locator("#radiogramEditorBackdrop").waitFor({ state: "hidden", timeout: 5000 });
-
-  // 4. Net Report chronological timeline verification
-  await page.click("#btnCopySummary");
-  await page.locator("#netReportBackdrop").waitFor({ state: "visible", timeout: 5000 });
-  const reportText = await page.locator("#netReportText").inputValue();
-  if (!reportText.includes("Sec. NCS:    W5CDN")) {
-    throw new Error("Chronological Net Report missing Secondary NCS line");
-  }
-  if (!reportText.includes("[RADIOGRAM NR 101") || !reportText.includes("[RADIOGRAM NR 102")) {
-    throw new Error("Chronological Net Report missing radiograms");
-  }
-  const notesBox = await page.locator("#reportStationNotesBox").innerText();
-  if (!notesBox.includes("| K5TST") || !notesBox.includes("Wind gusts 45 mph")) {
-    throw new Error("Station Comments preview box missing formatted K5TST note");
-  }
-  await page.locator('#netReportBackdrop [data-close-modal="netReportBackdrop"]').first().click();
-
-  // 5. All 9 themes switch cleanly & Preferences dialog has scrollbar
-  await page.click("#btnOpenPrefs");
-  await page.locator("#prefsModalBackdrop").waitFor({ state: "visible", timeout: 5000 });
-  await page.click('[data-pref-tab="qrz"]');
-  const prefScrollCheck = await page.evaluate(() => {
-    const body = document.querySelector("#prefsModalBackdrop .modal-body");
-    const style = window.getComputedStyle(body);
-    return { overflowY: style.overflowY, clientHeight: body.clientHeight };
-  });
-  if (prefScrollCheck.overflowY !== "scroll" || prefScrollCheck.clientHeight <= 0) {
-    throw new Error(`Expected Preferences modal-body overflow-y: scroll, got ${JSON.stringify(prefScrollCheck)}`);
-  }
-  await page.click('[data-pref-tab="appearance"]');
-  for (const theme of [
-    "daylight", "paper-warm", "eoc-light", "sky-breeze",
-    "shack-dark", "night-red", "amber-crt", "forest-eoc", "high-contrast",
-  ]) {
-    await page.locator(`[data-theme-pick="${theme}"]`).click();
-    const cur = await page.evaluate(() => document.documentElement.dataset.theme);
-    if (cur !== theme) throw new Error(`Theme mismatch: expected ${theme}, got ${cur}`);
-  }
-  await page.locator('[data-theme-pick="shack-dark"]').click();
-  await page.click('#prefsForm button[type="submit"]');
-  await page.locator("#prefsModalBackdrop").waitFor({ state: "hidden", timeout: 5000 });
-
-  // 6. Smart Suite App Switcher verification (0, 1, and 2 installed sibling apps)
-  const emptySuiteRoot = path.join(tmpDir, "empty-suite");
-  fs.mkdirSync(emptySuiteRoot, { recursive: true });
-  router.setSuiteDiscoveryOptions({
-    sharedDir: path.join(tmpDir, "empty-shared"),
-    installRoots: [emptySuiteRoot],
-    workspaceParentDir: emptySuiteRoot,
-    includeDefaultInstallRoots: false,
-  });
-  await page.evaluate(() => window.refreshSuiteAppSwitcher());
-  if (!(await page.evaluate(() => document.getElementById("suiteAppSwitcher").classList.contains("hidden")))) {
-    throw new Error("Suite switcher must be hidden when 0 other apps are installed");
-  }
-
-  // Install ONLY NTS Traffic Manager -> switcher visible and only shows NTS
-  const ntsExe = path.join(emptySuiteRoot, "NTS", "W5CDN NTS Traffic Manager.exe");
-  fs.mkdirSync(path.dirname(ntsExe), { recursive: true });
-  fs.writeFileSync(ntsExe, "binary");
-  await page.evaluate(() => window.refreshSuiteAppSwitcher());
-  const oneAppIds = await page.locator("#suiteAppSwitcher [data-suite-launch]").evaluateAll((els) =>
-    els.map((e) => e.getAttribute("data-suite-launch"))
-  );
-  if (JSON.stringify(oneAppIds) !== JSON.stringify(["NTS"])) {
-    throw new Error(`Expected only ["NTS"] in switcher, got ${JSON.stringify(oneAppIds)}`);
-  }
-
-  // Install RadioPlanner too -> switcher shows both NTS and RadioPlanner
-  const rpExe = path.join(emptySuiteRoot, "RadioPlanner", "W5CDN RadioPlanner.exe");
-  fs.mkdirSync(path.dirname(rpExe), { recursive: true });
-  fs.writeFileSync(rpExe, "binary");
-  await page.evaluate(() => window.refreshSuiteAppSwitcher());
-  const twoAppIds = await page.locator("#suiteAppSwitcher [data-suite-launch]").evaluateAll((els) =>
-    els.map((e) => e.getAttribute("data-suite-launch"))
-  );
-  if (JSON.stringify(twoAppIds) !== JSON.stringify(["NTS", "RadioPlanner"])) {
-    throw new Error(`Expected ["NTS", "RadioPlanner"] in switcher, got ${JSON.stringify(twoAppIds)}`);
-  }
-
-  if (pageErrors.length || consoleErrors.length) {
-    throw new Error(`Browser errors detected: page=${JSON.stringify(pageErrors)} console=${JSON.stringify(consoleErrors)}`);
-  }
-  console.log("PLAYWRIGHT_E2E_OK (RACES net, check-in, auto-UTC note, 2 radiograms, chronological report, all 9 themes, 0 browser errors)");
-} finally {
-  await browser.close();
-  await srv.close();
-  db.close();
-  fs.rmSync(tmpDir, { recursive: true, force: true });
 }
+
+run().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

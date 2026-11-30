@@ -1,3 +1,22 @@
+/**
+ * @file src/electron/main/services/lookup.ts — Operator callsign lookup service combining local roster, shared suite cache, QRZ.com XML, and Callook.info.
+ * @project W5CDN Net Logger (w5cdn-net-logger)
+ * @author Eden Blackfoot-Hare (Eden Hare), W5CDN
+ * @copyright Copyright (C) 2026 Eden Blackfoot-Hare (Eden Hare), W5CDN. All rights reserved.
+ * @license GPL-3.0-only
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, version 3 of the License.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program. If not, see <https://www.gnu.org/licenses/>.
+ */
 import path from "node:path";
 import {
   assertSafeXml,
@@ -18,6 +37,9 @@ const CALLOOK_URL = "https://callook.info";
 const USER_AGENT = `W5CDN-NetLogger/${APP_VERSION}`;
 const CACHE_TTL_MS = 30 * 24 * 3600 * 1000;
 
+/**
+ * Encapsulates callsign lookup service state, persistence, and domain operations.
+ */
 export class CallsignLookupService {
   private qrzKey: string | null = null;
   private qrzKeyUser = "";
@@ -27,6 +49,9 @@ export class CallsignLookupService {
     this.fetchImpl = fetchImpl;
   }
 
+  /**
+   * Resets QRZ session.
+   */
   resetQrzSession(): void {
     this.qrzKey = null;
     this.qrzKeyUser = "";
@@ -60,6 +85,11 @@ export class CallsignLookupService {
     }
   }
 
+  /**
+   * Ensures QRZ key asynchronously.
+   * @param db — DB input parameter.
+   * @param forceRefresh — force refresh input parameter.
+   */
   private async ensureQrzKey(db: NetLoggerDb, forceRefresh = false): Promise<string | null> {
     const [user, pass] = getEffectiveQrzCredentials(db);
     if (!user || !pass) return null;
@@ -68,6 +98,11 @@ export class CallsignLookupService {
     return res.ok ? this.qrzKey : null;
   }
 
+  /**
+   * Fetchs QRZ asynchronously.
+   * @param db — DB input parameter.
+   * @param callsign — callsign input parameter.
+   */
   private async fetchQrz(db: NetLoggerDb, callsign: string): Promise<Partial<OperatorRecord> | null> {
     let key = await this.ensureQrzKey(db, false);
     if (!key) return null;
@@ -114,6 +149,10 @@ export class CallsignLookupService {
     return null;
   }
 
+  /**
+   * Fetchs callook asynchronously.
+   * @param callsign — callsign input parameter.
+   */
   private async fetchCallook(callsign: string): Promise<Partial<OperatorRecord> | null> {
     try {
       const resp = await this.fetchImpl(`${CALLOOK_URL}/${encodeURIComponent(callsign)}/json`, {
@@ -148,6 +187,12 @@ export class CallsignLookupService {
     }
   }
 
+  /**
+   * Lookups asynchronously.
+   * @param db — DB input parameter.
+   * @param rawCallsign — raw callsign input parameter.
+   * @param refresh — refresh input parameter.
+   */
   async lookup(db: NetLoggerDb, rawCallsign: string, refresh = false): Promise<Record<string, unknown>> {
     const normalized = normalizeCallsign(rawCallsign);
     const base = baseCallsign(normalized);

@@ -1,3 +1,22 @@
+/**
+ * @file src/electron/main/main.ts — Electron main-process entry point, custom app:// protocol handler, single-instance lock, and window lifecycle.
+ * @project W5CDN Net Logger (w5cdn-net-logger)
+ * @author Eden Blackfoot-Hare (Eden Hare), W5CDN
+ * @copyright Copyright (C) 2026 Eden Blackfoot-Hare (Eden Hare), W5CDN. All rights reserved.
+ * @license GPL-3.0-only
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, version 3 of the License.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program. If not, see <https://www.gnu.org/licenses/>.
+ */
 import fs from "node:fs";
 import path from "node:path";
 import { app, BrowserWindow, dialog, ipcMain, Menu, protocol, shell } from "electron";
@@ -57,6 +76,9 @@ const MIME_TYPES: Record<string, string> = {
 let mainWindow: BrowserWindow | null = null;
 let db: NetLoggerDb | null = null;
 
+/**
+ * Resolves data dir.
+ */
 function resolveDataDir(): { dataDir: string; sharedDir: string | null } {
   if (process.env.NET_LOGGER_DATA_DIR) {
     return { dataDir: path.resolve(process.env.NET_LOGGER_DATA_DIR), sharedDir: null };
@@ -84,12 +106,20 @@ if (app.isPackaged && !process.env.NET_LOGGER_DATA_DIR) {
   app.setPath("userData", dataDir);
 }
 
+/**
+ * Resolves static dir.
+ */
 function resolveStaticDir(): string {
   const packagedDist = path.join(__dirname, "..", "static");
   if (fs.existsSync(packagedDist)) return packagedDist;
   return path.resolve("src", "static");
 }
 
+/**
+ * Registers app protocol.
+ * @param router — router input parameter.
+ * @param staticDir — static dir input parameter.
+ */
 function registerAppProtocol(router: ApiRouter, staticDir: string): void {
   const staticRoot = path.resolve(staticDir);
 
@@ -159,6 +189,9 @@ function registerAppProtocol(router: ApiRouter, staticDir: string): void {
   });
 }
 
+/**
+ * Registers desktop IPC.
+ */
 function registerDesktopIpc(): void {
   ipcMain.handle(
     "desktop:saveTextFile",
@@ -183,6 +216,9 @@ function registerDesktopIpc(): void {
   );
 }
 
+/**
+ * Creates window asynchronously.
+ */
 async function createWindow(): Promise<void> {
   const isSmoke = process.env.NET_LOGGER_SMOKE_TEST === "1";
   const { dataDir, sharedDir } = resolveDataDir();
