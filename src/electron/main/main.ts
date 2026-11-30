@@ -19,11 +19,14 @@
  */
 import fs from "node:fs";
 import path from "node:path";
-import { app, BrowserWindow, dialog, ipcMain, Menu, protocol, shell } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, protocol, session, shell } from "electron";
 import {
+  SUITE_DESKTOP_CSP,
+  appendSuiteDiagnosticLog,
   applyGitUpdate,
   applyStandaloneUpdate,
   checkForUpdate,
+  isTrustedDesktopIpcSender,
   loadSuiteWindowState,
   sanitizeHttpUrl,
   saveSuiteWindowState,
@@ -122,6 +125,7 @@ function resolveStaticDir(): string {
  */
 function registerAppProtocol(router: ApiRouter, staticDir: string): void {
   const staticRoot = path.resolve(staticDir);
+  const staticAssetCache = new Map<string, { body: Buffer; contentType: string }>();
 
   protocol.handle("app", async (request) => {
     const url = new URL(request.url);
@@ -151,6 +155,8 @@ function registerAppProtocol(router: ApiRouter, staticDir: string): void {
 
       const headers = new Headers(res.headers || {});
       headers.set("Content-Type", res.contentType);
+      headers.set("X-Content-Type-Options", "nosniff");
+      headers.set("Content-Security-Policy", SUITE_DESKTOP_CSP);
       if (res.status === 204) {
         return new Response(null, { status: 204, headers });
       }
@@ -164,7 +170,7 @@ function registerAppProtocol(router: ApiRouter, staticDir: string): void {
       return new Response(payload, { status: res.status, headers });
     }
 
-    // 2. Static asset serving from dist/static
+    // 2. Static asset serving from dist/static (with in-memory cache when packaged)
     let rel = "index.html";
     if (pathname === "/favicon.ico") {
       rel = "icon.ico";
@@ -178,13 +184,33 @@ function registerAppProtocol(router: ApiRouter, staticDir: string): void {
     if (!target.startsWith(staticRoot + path.sep) && target !== path.join(staticRoot, "index.html")) {
       return new Response("Forbidden", { status: 403 });
     }
+    if (app.isPackaged && staticAssetCache.has(target)) {
+      const cached = staticAssetCache.get(target)!;
+      return new Response(new Uint8Array(cached.body), {
+        status: 200,
+        headers: {
+          "Content-Type": cached.contentType,
+          "X-Content-Type-Options": "nosniff",
+          "Content-Security-Policy": SUITE_DESKTOP_CSP,
+        },
+      });
+    }
     if (!fs.existsSync(target) || !fs.statSync(target).isFile()) {
       return new Response("Not Found", { status: 404 });
     }
     const ext = path.extname(target).toLowerCase();
-    return new Response(fs.readFileSync(target), {
+    const contentType = MIME_TYPES[ext] || "application/octet-stream";
+    const fileBuf = fs.readFileSync(target);
+    if (app.isPackaged) {
+      staticAssetCache.set(target, { body: fileBuf, contentType });
+    }
+    return new Response(new Uint8Array(fileBuf), {
       status: 200,
-      headers: { "Content-Type": MIME_TYPES[ext] || "application/octet-stream" },
+      headers: {
+        "Content-Type": contentType,
+        "X-Content-Type-Options": "nosniff",
+        "Content-Security-Policy": SUITE_DESKTOP_CSP,
+      },
     });
   });
 }
@@ -195,7 +221,11 @@ function registerAppProtocol(router: ApiRouter, staticDir: string): void {
 function registerDesktopIpc(): void {
   ipcMain.handle(
     "desktop:saveTextFile",
-    async (_event, args: { filename: string; content: string; dialogKind?: string }) => {
+    async (event, args: { filename: string; content: string; dialogKind?: string }) => {
+      const senderUrl = event?.senderFrame?.url || event?.sender?.getURL?.() || "";
+      if (senderUrl && !isTrustedDesktopIpcSender(senderUrl)) {
+        throw new Error("Untrusted IPC sender origin");
+      }
       const filtersByKind: Record<string, Electron.FileFilter[]> = {
         csv: [{ name: "CSV Spreadsheet", extensions: ["csv"] }],
         adi: [{ name: "ADIF Amateur Radio Log", extensions: ["adi", "adif"] }],
@@ -223,6 +253,27 @@ async function createWindow(): Promise<void> {
   const isSmoke = process.env.NET_LOGGER_SMOKE_TEST === "1";
   const { dataDir, sharedDir } = resolveDataDir();
   fs.mkdirSync(dataDir, { recursive: true });
+
+  process.on("uncaughtException", (err) => {
+    appendSuiteDiagnosticLog({
+      baseDir: dataDir,
+      level: "ERROR",
+      event: "UNCAUGHT_EXCEPTION",
+      detail: err,
+    });
+  });
+  process.on("unhandledRejection", (reason) => {
+    appendSuiteDiagnosticLog({
+      baseDir: dataDir,
+      level: "ERROR",
+      event: "UNHANDLED_REJECTION",
+      detail: reason,
+    });
+  });
+
+  session.defaultSession.setPermissionRequestHandler((_webContents, _permission, callback) => {
+    callback(false);
+  });
   loadConfigFile(path.join(dataDir, "config.txt"));
   loadConfigFile(path.join(dataDir, ".env"));
   if (sharedDir) {
@@ -372,8 +423,9 @@ async function createWindow(): Promise<void> {
     }
   });
 
-  mainWindow.on("close", () => {
-    if (!mainWindow || isSmoke) return;
+  let boundsSaveTimer: NodeJS.Timeout | null = null;
+  const persistWindowBounds = () => {
+    if (!mainWindow || isSmoke || mainWindow.isDestroyed()) return;
     const isMaximized = mainWindow.isMaximized();
     const bounds = isMaximized ? mainWindow.getNormalBounds() : mainWindow.getBounds();
     saveSuiteWindowState(dataDir, {
@@ -382,6 +434,25 @@ async function createWindow(): Promise<void> {
       x: bounds.x,
       y: bounds.y,
       isMaximized,
+    });
+  };
+  const schedulePersistWindowBounds = () => {
+    if (boundsSaveTimer) clearTimeout(boundsSaveTimer);
+    boundsSaveTimer = setTimeout(persistWindowBounds, 300);
+  };
+  mainWindow.on("resize", schedulePersistWindowBounds);
+  mainWindow.on("move", schedulePersistWindowBounds);
+  mainWindow.on("close", () => {
+    if (boundsSaveTimer) clearTimeout(boundsSaveTimer);
+    persistWindowBounds();
+  });
+
+  mainWindow.webContents.on("render-process-gone", (_event, details) => {
+    appendSuiteDiagnosticLog({
+      baseDir: dataDir,
+      level: "ERROR",
+      event: "RENDER_PROCESS_GONE",
+      detail: details,
     });
   });
 
@@ -466,6 +537,13 @@ async function createWindow(): Promise<void> {
 }
 
 app.whenReady().then(createWindow);
+
+app.on("before-quit", () => {
+  if (db) {
+    db.close();
+    db = null;
+  }
+});
 
 app.on("window-all-closed", () => {
   if (db) {
