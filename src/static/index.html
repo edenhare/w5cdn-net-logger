@@ -987,10 +987,17 @@
                   </select>
                 </div>
               </div>
-              <div class="field">
-                <label for="prefRadiogramsDir">NTS Radiograms Routing Folder</label>
-                <input type="text" id="prefRadiogramsDir" class="input mono" placeholder="radiograms (relative to app folder or full Windows path)" />
-                <span style="font-size:0.82em; color:var(--text-muted);">Every created ARRL Radiogram is automatically saved here as a <code>.txt</code> file and shared with W5CDN NTS Traffic Manager.</span>
+              <div class="form-grid-2">
+                <div class="field">
+                  <label for="prefRadiogramsDir">NTS Radiograms Routing Folder</label>
+                  <input type="text" id="prefRadiogramsDir" class="input mono" placeholder="radiograms (relative to app folder or full Windows path)" />
+                  <span style="font-size:0.82em; color:var(--text-muted);">Every created ARRL Radiogram is automatically saved here as a <code>.txt</code> file and shared with W5CDN NTS Traffic Manager.</span>
+                </div>
+                <div class="field">
+                  <label for="prefNtsAutoSyncSec">Shared Folder Auto-Sync Poll (Seconds, 0 = Off)</label>
+                  <input type="number" id="prefNtsAutoSyncSec" class="input mono" min="0" max="3600" value="30" />
+                  <span style="font-size:0.82em; color:var(--text-muted);">Automatically refreshes the ARRL Radiograms panel when visible.</span>
+                </div>
               </div>
             </div>
 

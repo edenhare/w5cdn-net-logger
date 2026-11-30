@@ -321,6 +321,12 @@ export function getPreferences(
   const nts_default_print_layout: NtsPrintLayout = rawPrintLayout === "2up" ? "2up" : "1up";
   const rawDefPrec = (stored.nts_default_precedence || env.NTS_DEFAULT_PRECEDENCE || sharedSuite.nts_default_precedence || "R").trim().toUpperCase();
   const nts_default_precedence = (["R", "W", "P", "EMERGENCY"].includes(rawDefPrec) ? rawDefPrec : "R") as PreferencesResponse["nts_default_precedence"];
+  const nts_auto_sync_interval_sec = parseIntSetting(
+    stored.nts_auto_sync_interval_sec ?? env.NTS_AUTO_SYNC_INTERVAL_SEC,
+    sharedSuite.nts_auto_sync_interval_sec ?? 30,
+    0,
+    3600
+  );
 
   return {
     theme,
@@ -343,6 +349,7 @@ export function getPreferences(
     nts_default_precedence,
     nts_default_hx: normalizeArrlHx(stored.nts_default_hx || env.NTS_DEFAULT_HX || sharedSuite.nts_default_hx || ""),
     nts_default_print_layout,
+    nts_auto_sync_interval_sec,
     qrz_user: effectiveUser,
     qrz_pass_set: Boolean(effectivePass),
     qrz_source,
@@ -465,6 +472,12 @@ export function updatePreferences(
   if (payload.nts_default_print_layout !== undefined) {
     db.setSetting("nts_default_print_layout", payload.nts_default_print_layout === "2up" ? "2up" : "1up", now);
   }
+  if (payload.nts_auto_sync_interval_sec !== undefined) {
+    const syncSec = Number(payload.nts_auto_sync_interval_sec);
+    if (Number.isFinite(syncSec) && syncSec >= 0 && syncSec <= 3600) {
+      db.setSetting("nts_auto_sync_interval_sec", String(Math.floor(syncSec)), now);
+    }
+  }
   if (payload.qrz_user !== undefined) {
     db.setSetting("qrz_user", cleanSingleLine(payload.qrz_user, 120), now);
   }
@@ -546,6 +559,7 @@ export function updatePreferences(
     nts_default_precedence: updated.nts_default_precedence || "R",
     nts_default_hx: updated.nts_default_hx || "",
     nts_default_print_layout: updated.nts_default_print_layout || "1up",
+    nts_auto_sync_interval_sec: updated.nts_auto_sync_interval_sec ?? 30,
   });
   return updated;
 }

@@ -400,7 +400,24 @@
           $("rgFolderDisplay").textContent = state.prefs.radiograms_dir;
         }
 
+        scheduleRadiogramAutoSync();
         renderScriptReader();
+      }
+
+      let rgAutoSyncTimer = null;
+      function scheduleRadiogramAutoSync() {
+        if (rgAutoSyncTimer) {
+          clearInterval(rgAutoSyncTimer);
+          rgAutoSyncTimer = null;
+        }
+        const sec = Number(state.prefs?.nts_auto_sync_interval_sec ?? 30);
+        if (Number.isFinite(sec) && sec > 0) {
+          rgAutoSyncTimer = setInterval(() => {
+            if (document.visibilityState !== "hidden" && state.prefs.panel_layout?.radiograms?.visible) {
+              syncRadiogramsPanel().catch(() => {});
+            }
+          }, Math.max(5, Math.min(3600, Math.floor(sec))) * 1000);
+        }
       }
 
       try {
@@ -1030,6 +1047,7 @@
         if ($("prefNtsDefPrec")) $("prefNtsDefPrec").value = p.nts_default_precedence || "R";
         if ($("prefNtsDefHx")) $("prefNtsDefHx").value = p.nts_default_hx || "";
         if ($("prefNtsDefPrintLayout")) $("prefNtsDefPrintLayout").value = p.nts_default_print_layout || "1up";
+        if ($("prefNtsAutoSyncSec")) $("prefNtsAutoSyncSec").value = String(p.nts_auto_sync_interval_sec ?? 30);
         $("prefQrzUser").value = p.qrz_user || "";
         $("prefQrzPass").value = "";
         $("prefQrzPass").placeholder = p.qrz_pass_set
@@ -1090,6 +1108,7 @@
           nts_default_precedence: $("prefNtsDefPrec") ? $("prefNtsDefPrec").value : "R",
           nts_default_hx: $("prefNtsDefHx") ? $("prefNtsDefHx").value.trim().toUpperCase() : "",
           nts_default_print_layout: $("prefNtsDefPrintLayout") ? $("prefNtsDefPrintLayout").value : "1up",
+          nts_auto_sync_interval_sec: $("prefNtsAutoSyncSec") ? (Number.isFinite(Number.parseInt($("prefNtsAutoSyncSec").value, 10)) ? Number.parseInt($("prefNtsAutoSyncSec").value, 10) : 30) : 30,
           qrz_user: $("prefQrzUser").value.trim(),
           clear_qrz_pass: $("prefClearQrzPass").checked,
           nws_county: $("prefNwsCounty").value.trim(),

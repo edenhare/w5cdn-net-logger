@@ -220,6 +220,7 @@ export interface PreferencesResponse {
   nts_default_precedence?: RadiogramPrecedence;
   nts_default_hx?: string;
   nts_default_print_layout?: NtsPrintLayout;
+  nts_auto_sync_interval_sec?: number;
   qrz_user: string;
   qrz_pass_set: boolean;
   qrz_source: "preferences" | "mixed" | "env" | "none";
