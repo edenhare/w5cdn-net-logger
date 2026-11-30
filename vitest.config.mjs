@@ -1,5 +1,5 @@
 /**
- * @file vitest.config.mjs — Vitest test runner and V8 code coverage configuration.
+ * @file vitest.config.mjs — Vitest test runner and V8 code coverage configuration (>= 90% lines threshold).
  * @project W5CDN Net Logger (w5cdn-net-logger)
  * @author Eden Blackfoot-Hare (Eden Hare), W5CDN
  * @copyright Copyright (C) 2026 Eden Blackfoot-Hare (Eden Hare), W5CDN. All rights reserved.
@@ -28,7 +28,7 @@ export default defineConfig({
       include: ["src/electron/**/*.ts"],
       exclude: ["src/electron/main/main.ts", "src/electron/main/preload.ts"],
       thresholds: {
-        lines: 88,
+        lines: 90,
       },
     },
   },
