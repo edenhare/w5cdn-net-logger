@@ -1,5 +1,5 @@
 import fs from "node:fs";
-import { TelnetSession, buildNtsBbsSubject } from "w5cdn-suite-core";
+import { TelnetSession, buildNtsBbsSubject, sanitizeHttpUrl } from "w5cdn-suite-core";
 import { cleanSingleLine, safeChildPath, utcNowIso } from "../../shared/sanitize";
 import type { DigitalRoutingConfig, NetRecord, RadiogramRecord } from "../../shared/types";
 import type { NetLoggerDb } from "../db";
@@ -59,8 +59,12 @@ export async function testDigitalNode(
   }
 
   if (dr.transport === "pat" && dr.pat_url) {
+    const safePatUrl = sanitizeHttpUrl(dr.pat_url, "http");
+    if (!safePatUrl) {
+      return { ok: false, message: "Invalid HTTP/HTTPS Pat Web UI URL.", transcript: "" };
+    }
     try {
-      const resp = await fetch(dr.pat_url);
+      const resp = await fetch(safePatUrl);
       return { ok: resp.ok, message: `Pat Web UI returned HTTP ${resp.status}`, transcript: "" };
     } catch (err) {
       return { ok: false, message: `Could not reach Pat Web UI: ${err instanceof Error ? err.message : String(err)}`, transcript: "" };
