@@ -409,9 +409,68 @@ describe("Electron Phase 2 Full Router & Services Parity", () => {
     ).toBe(200);
     expect((await r.dispatch({ method: "DELETE", path: `/api/radiograms/${rg.id}` })).status).toBe(204);
 
-    // NWS needs_location check
+    // NWS needs_location check and explicit county/state query + save_default
     const nwsNeeds = await r.dispatch({ method: "GET", path: "/api/nws/county-report" });
     expect((nwsNeeds.body as { needs_location: boolean }).needs_location).toBe(true);
+    expect(
+      (
+        await r.dispatch({
+          method: "GET",
+          path: "/api/nws/county-report?county=Smith&state=TX&save_default=true",
+        })
+      ).status
+    ).toBe(200);
+
+    // Exercise preferences update fields & validation errors (Group 1, Group 2, Group 3)
+    const fullPrefUpdate = await r.dispatch({
+      method: "PUT",
+      path: "/api/preferences",
+      body: {
+        theme: "amber-crt",
+        ui_font: "system",
+        mono_font: "cascadia",
+        font_size: 14,
+        callsign_font_size: 18,
+        panel_layout: { scripts: { position: "bottom" } },
+        operator_call: "W5CDN",
+        operator_name: "Eden Hare",
+        operator_qth: "Tyler, TX",
+        home_grid: "EM22",
+        lookup_cache_ttl_days: 45,
+        default_secondary_ncs: "K5SEC",
+        net_default_signal_report: "59",
+        net_roll_call_sort: "callsign_alpha",
+        nts_start_msg_number: 200,
+        nts_default_precedence: "P",
+        nts_default_hx: "HXC",
+        nts_default_print_layout: "2up",
+        nts_auto_sync_interval_sec: 60,
+        nws_contact: { wfo_name: "NWS Shreveport", phone: "318-631-3669" },
+        net_type_defaults: { ARES: { frequency: "147.120", mode: "FM" } },
+        ncs_script: "Custom default script",
+        clear_qrz_pass: true,
+        clear_bpq_pass: true,
+      },
+    });
+    expect(fullPrefUpdate.status).toBe(200);
+    expect(
+      (await r.dispatch({ method: "PUT", path: "/api/preferences", body: { script_panel_position: "left" } })).status
+    ).toBe(200);
+    expect((await r.dispatch({ method: "PUT", path: "/api/preferences", body: { theme: "bad-theme" } })).status).toBe(422);
+    expect((await r.dispatch({ method: "PUT", path: "/api/preferences", body: { nws_state: "TEXAS" } })).status).toBe(422);
+    expect(
+      (await r.dispatch({ method: "PUT", path: "/api/preferences", body: { radiograms_dir: "../escape" } })).status
+    ).toBe(422);
+    expect((await r.dispatch({ method: "GET", path: "/api/radiograms?net_id=1" })).status).toBe(200);
+    expect((await r.dispatch({ method: "GET", path: "/api/suite/apps" })).status).toBe(200);
+    expect((await r.dispatch({ method: "POST", path: "/api/suite/launch", body: { app_id: "NotInstalled" } })).status).toBe(400);
+
+    // Exercise NetLoggerDb mapper functions with empty/default record shapes
+    expect(NetLoggerDb.mapNet({}).net_type).toBe("Club VHF/UHF");
+    expect(NetLoggerDb.mapCheckin({}).status).toBe("ACTIVE");
+    expect(NetLoggerDb.mapOperator({}).source).toBe("manual");
+    expect(NetLoggerDb.mapScript({}).category).toBe("General");
+    expect(NetLoggerDb.mapRadiogram({}).precedence).toBe("R");
 
     // Exercise ephemeral HTTP test server adapter end-to-end
     const staticDir = path.resolve("src", "static");
