@@ -283,27 +283,29 @@ export function importOperatorsCsv(db: NetLoggerDb, csvText: string): {
   let skipped = 0;
   const errors: string[] = [];
 
-  for (let i = 1; i < rows.length; i += 1) {
-    const rawRow = rows[i];
-    const obj: Record<string, string> = {};
-    for (let c = 0; c < headerKeys.length; c += 1) {
-      const key = headerKeys[c];
-      if (key) obj[key] = (rawRow[c] || "").trim();
+  db.runInPersistBatch(() => {
+    for (let i = 1; i < rows.length; i += 1) {
+      const rawRow = rows[i];
+      const obj: Record<string, string> = {};
+      for (let c = 0; c < headerKeys.length; c += 1) {
+        const key = headerKeys[c];
+        if (key) obj[key] = (rawRow[c] || "").trim();
+      }
+      if (!obj.callsign) {
+        skipped += 1;
+        continue;
+      }
+      try {
+        const norm = normalizeCallsign(obj.callsign);
+        const existed = Boolean(db.queryOne("SELECT 1 FROM operators WHERE callsign = ?", [norm]));
+        upsertOperator(db, norm, obj);
+        if (existed) updated += 1;
+        else imported += 1;
+      } catch (err) {
+        skipped += 1;
+        errors.push(`Row ${i + 1}: ${err instanceof Error ? err.message : String(err)}`);
+      }
     }
-    if (!obj.callsign) {
-      skipped += 1;
-      continue;
-    }
-    try {
-      const norm = normalizeCallsign(obj.callsign);
-      const existed = Boolean(db.queryOne("SELECT 1 FROM operators WHERE callsign = ?", [norm]));
-      upsertOperator(db, norm, obj);
-      if (existed) updated += 1;
-      else imported += 1;
-    } catch (err) {
-      skipped += 1;
-      errors.push(`Row ${i + 1}: ${err instanceof Error ? err.message : String(err)}`);
-    }
-  }
+  });
   return { imported, updated, skipped, errors };
 }

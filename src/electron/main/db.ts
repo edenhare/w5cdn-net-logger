@@ -144,6 +144,7 @@ export class NetLoggerDb {
   private db!: Database;
   readonly dbPath: string;
   readonly baseDir: string;
+  private batchDepth = 0;
 
   private constructor(dbPath: string, baseDir: string) {
     this.dbPath = dbPath;
@@ -161,7 +162,25 @@ export class NetLoggerDb {
     const instance = new NetLoggerDb(resolvedDb, resolvedBase);
     const SQL = await initSqlJs();
     if (fs.existsSync(resolvedDb)) {
-      instance.db = new SQL.Database(fs.readFileSync(resolvedDb));
+      try {
+        const bytes = fs.readFileSync(resolvedDb);
+        if (bytes.length < 16 || bytes.subarray(0, 15).toString("latin1") !== "SQLite format 3") {
+          throw new Error("Invalid SQLite file header");
+        }
+        instance.db = new SQL.Database(bytes);
+        const chk = instance.queryOne<{ integrity_check?: string }>("PRAGMA integrity_check;");
+        if (chk && chk.integrity_check && String(chk.integrity_check).toLowerCase() !== "ok") {
+          throw new Error(`SQLite integrity_check failed: ${chk.integrity_check}`);
+        }
+      } catch {
+        const corruptPath = `${resolvedDb}.corrupt.${Date.now()}.bak`;
+        try {
+          fs.renameSync(resolvedDb, corruptPath);
+        } catch {
+          // ignore
+        }
+        instance.db = new SQL.Database();
+      }
     } else {
       instance.db = new SQL.Database();
     }
@@ -241,6 +260,7 @@ export class NetLoggerDb {
    * Handles persist.
    */
   persist(): void {
+    if (this.batchDepth > 0) return;
     fs.mkdirSync(path.dirname(this.dbPath), { recursive: true });
     const tmpPath = `${this.dbPath}.tmp`;
     fs.writeFileSync(tmpPath, Buffer.from(this.db.export()));
@@ -255,9 +275,26 @@ export class NetLoggerDb {
   }
 
   /**
+   * Coalesces multiple SQLite mutations into a single atomic disk write at the end of the batch.
+   * @param fn — synchronous batch callback.
+   */
+  runInPersistBatch<T>(fn: () => T): T {
+    this.batchDepth += 1;
+    try {
+      return fn();
+    } finally {
+      this.batchDepth = Math.max(0, this.batchDepth - 1);
+      if (this.batchDepth === 0) {
+        this.persist();
+      }
+    }
+  }
+
+  /**
    * Closes.
    */
   close(): void {
+    this.batchDepth = 0;
     this.persist();
     this.db.close();
   }
