@@ -43,8 +43,14 @@ async function run() {
   const origFetch = globalThis.fetch;
   globalThis.fetch = async (url, init) => {
     const u = String(url);
-    if (u.includes("callook.info/")) {
-      const m = u.match(/callook\.info\/([A-Z0-9]+)\/json/i);
+    let parsedUrl = null;
+    try {
+      parsedUrl = new URL(u);
+    } catch {
+      parsedUrl = null;
+    }
+    if (parsedUrl && parsedUrl.hostname === "callook.info") {
+      const m = parsedUrl.pathname.match(/^\/([A-Z0-9]+)\/json/i);
       const call = m ? m[1].toUpperCase() : "W5CDN";
       return new Response(
         JSON.stringify({
@@ -56,7 +62,7 @@ async function run() {
         { status: 200, headers: { "Content-Type": "application/json" } }
       );
     }
-    if (u.includes("api.github.com/repos/")) {
+    if (parsedUrl && parsedUrl.hostname === "api.github.com" && parsedUrl.pathname.startsWith("/repos/")) {
       return new Response(
         JSON.stringify({
           tag_name: "v0.3.0",
@@ -67,7 +73,7 @@ async function run() {
         { status: 200, headers: { "Content-Type": "application/json" } }
       );
     }
-    if (u.includes("api.weather.gov/")) {
+    if (parsedUrl && parsedUrl.hostname === "api.weather.gov") {
       return new Response(
         JSON.stringify({
           features: [
@@ -266,6 +272,7 @@ async function run() {
 
     await page.click("#btnOpenNtsHistory");
     await page.waitForSelector("#panelNtsHistory:not(.hidden)");
+    await page.waitForFunction(() => document.getElementById("ntsHistoryTotals")?.textContent?.includes("1 reports"));
     assert.ok((await page.textContent("#ntsHistoryTotals")).includes("1 reports"), "NTS History should show 1 saved monthly report");
 
     // 9. On-Air Scripts Panel & Operator Roster Panel CRUD (SCR-01, ROS-01, ROS-02)
