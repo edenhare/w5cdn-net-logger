@@ -13,6 +13,7 @@ import {
 import { APP_TITLE, APP_VERSION } from "../shared/defaults";
 import { loadConfigFile, NetLoggerDb } from "./db";
 import { ApiRouter } from "./router";
+import { exportBackupZip } from "./services/backup";
 
 const isSmokeBoot = process.env.NET_LOGGER_SMOKE_TEST === "1";
 if (!isSmokeBoot) {
@@ -205,11 +206,12 @@ async function createWindow(): Promise<void> {
   let lastUpdateCheck: UpdateCheckResult | null = null;
   const repoRoot = path.resolve(__dirname, "..", "..");
   const createPreUpdateBackup = async (): Promise<string | null> => {
-    if (db && fs.existsSync(db.dbPath)) {
+    if (db) {
       try {
         db.persist();
+        const zipBuf = await exportBackupZip(db);
         const bakPath = path.join(dataDir, "net_logger.pre_update.bak");
-        fs.copyFileSync(db.dbPath, bakPath);
+        fs.writeFileSync(bakPath, zipBuf);
         return bakPath;
       } catch {
         return null;
