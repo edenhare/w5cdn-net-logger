@@ -40,9 +40,8 @@
         </div>
         <button type="button" class="app-version-pill mono" id="appVersionPill" title="Running W5CDN Net Logger version — click to check for updates">v—</button>
         <span class="lookup-source-pill hidden" id="operatorCallBadge" title="Active Operator / Default NCS Callsign (click to edit)"></span>
-        <span class="lookup-source-pill" id="lookupSourcePill" title="Click to configure QRZ XML credentials">CALLOOK</span>
-        <button type="button" class="btn btn-success btn-xs hidden" id="btnUpdateBanner" title="A newer version of W5CDN Net Logger is available — click to review and update">↑ Update</button>
-        <div class="suite-switcher hidden" id="suiteAppSwitcher" role="group" aria-label="W5CDN Suite App Switcher"></div>
+        <button type="button" class="lookup-source-pill config-required hidden" id="lookupSourcePill" title="Click to configure QRZ XML credentials in Preferences">Configuration Required</button>
+        <button type="button" class="lookup-source-pill update-available hidden" id="btnUpdateBanner" title="A newer version of W5CDN Net Logger is available — click to review and update">Update available</button>
       </div>
 
       <!-- Digital VFO Readout (clickable to edit active net frequency/mode) -->
@@ -94,14 +93,14 @@
       <!-- Slim Left Side Rail -->
       <nav class="nav-rail" aria-label="Primary Navigation">
         <div class="rail-group">
+          <button class="rail-btn" id="btnNewNet" title="Start New Net (Alt+N)">
+            <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+            <span class="rail-label">New</span>
+          </button>
           <button class="rail-btn" id="btnToggleSidebar" title="Net Sessions &amp; History (Alt+S)">
             <svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
             <span class="rail-label">Nets</span>
             <span class="rail-badge" id="railNetBadge">0</span>
-          </button>
-          <button class="rail-btn" id="btnNewNet" title="Start New Net (Alt+N)">
-            <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
-            <span class="rail-label">New</span>
           </button>
           <button class="rail-btn" id="btnToggleScript" title="Toggle On-Air Scripts Panel (Alt+P)">
             <svg viewBox="0 0 24 24"><path d="M6 4h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z"/><path d="M8 9h8M8 13h8M8 17h5"/></svg>
@@ -126,15 +125,18 @@
           </button>
         </div>
 
-        <div class="rail-group">
-          <button class="rail-btn" id="btnShortcuts" title="Keyboard Shortcuts (?)">
-            <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 0 1 5 .5c0 2-2.5 2-2.5 4"/><circle cx="12" cy="17.2" r="0.6" fill="currentColor"/></svg>
-            <span class="rail-label">Help</span>
-          </button>
-          <button class="rail-btn" id="btnOpenPrefs" title="Preferences: Themes, Fonts, QRZ, Scripts (Alt+,)">
-            <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
-            <span class="rail-label">Prefs</span>
-          </button>
+        <div class="rail-bottom">
+          <div class="rail-group rail-suite-group hidden" id="suiteAppSwitcher" role="group" aria-label="Other W5CDN Tools"></div>
+          <div class="rail-group">
+            <button class="rail-btn" id="btnShortcuts" title="Keyboard Shortcuts (?)">
+              <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 0 1 5 .5c0 2-2.5 2-2.5 4"/><circle cx="12" cy="17.2" r="0.6" fill="currentColor"/></svg>
+              <span class="rail-label">Help</span>
+            </button>
+            <button class="rail-btn" id="btnOpenPrefs" title="Preferences: Themes, Fonts, QRZ, Scripts (Alt+,)">
+              <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+              <span class="rail-label">Prefs</span>
+            </button>
+          </div>
         </div>
       </nav>
 
@@ -712,22 +714,28 @@
     </div>
   </div>
 
-  <!-- Modal: Preferences (Appearance & Layout, QRZ & Folders, NCS Scripts) -->
+  <!-- Modal: Preferences (Vertical Category Nav & Views) -->
   <div class="modal-backdrop hidden" id="prefsModalBackdrop">
-    <div class="modal modal-lg" role="dialog" aria-modal="true" aria-labelledby="prefsModalTitle">
+    <div class="modal modal-lg modal-prefs" role="dialog" aria-modal="true" aria-labelledby="prefsModalTitle">
       <div class="modal-header">
         <h2 id="prefsModalTitle">Preferences</h2>
         <button class="btn btn-ghost btn-sm" id="btnCancelPrefsTop">✕</button>
       </div>
-      <div class="tabs-bar" role="tablist">
-        <button type="button" role="tab" class="tab-btn active" data-pref-tab="appearance">Appearance &amp; Fonts</button>
-        <button type="button" role="tab" class="tab-btn" data-pref-tab="qrz">Operator, QRZ, Skywarn &amp; Folders</button>
-        <button type="button" role="tab" class="tab-btn" data-pref-tab="netdefaults">Net Defaults</button>
-        <button type="button" role="tab" class="tab-btn" data-pref-tab="digital">Packet / Winlink</button>
-        <button type="button" role="tab" class="tab-btn" data-pref-tab="script">NCS Scripts</button>
-      </div>
       <form id="prefsForm">
-        <div class="modal-body">
+        <div class="prefs-layout">
+          <nav class="prefs-nav" role="tablist" aria-orientation="vertical" aria-label="Preference Categories">
+            <button type="button" role="tab" class="prefs-nav-btn active" data-pref-tab="appearance">Appearance &amp; Fonts</button>
+            <button type="button" role="tab" class="prefs-nav-btn" data-pref-tab="operator">Operator/Station</button>
+            <button type="button" role="tab" class="prefs-nav-btn" data-pref-tab="netdefaults">Net Defaults</button>
+            <button type="button" role="tab" class="prefs-nav-btn" data-pref-tab="nts">NTS / Radiograms</button>
+            <button type="button" role="tab" class="prefs-nav-btn" data-pref-tab="qrz">QRZ Lookup</button>
+            <button type="button" role="tab" class="prefs-nav-btn" data-pref-tab="skywarn">Skywarn / NWS</button>
+            <button type="button" role="tab" class="prefs-nav-btn" data-pref-tab="digital">Packet / Winlink</button>
+            <button type="button" role="tab" class="prefs-nav-btn" data-pref-tab="script">NCS Scripts</button>
+            <button type="button" role="tab" class="prefs-nav-btn" data-pref-tab="backup">Backup &amp; Restore</button>
+            <button type="button" role="tab" class="prefs-nav-btn" data-pref-tab="updates">Updates</button>
+          </nav>
+          <div class="modal-body prefs-body">
           <!-- Tab 1: Appearance & Fonts -->
           <div id="prefTabAppearance" style="display:flex; flex-direction:column; gap:14px;">
             <div class="field">
@@ -897,18 +905,15 @@
             </div>
           </div>
 
-          <!-- Tab 2: QRZ, Operator & Routing Folder -->
-          <div id="prefTabQrz" class="hidden" style="display:flex; flex-direction:column; gap:12px;">
-            <!-- Group 1: Shared Suite Profile (All 3 Apps) -->
+          <!-- Tab 2: Operator/Station & NCS Defaults -->
+          <div id="prefTabOperator" class="hidden" style="display:flex; flex-direction:column; gap:12px;">
+            <!-- Section 1: Operator/Station -->
             <div style="display:flex; flex-direction:column; gap:9px; padding:10px 12px; border:1px solid var(--border-strong); border-radius:var(--radius-sm); background:var(--bg-input);">
-              <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
-                <div>
-                  <div style="font-weight:700;">1. W5CDN Suite Shared Station &amp; Lookup Profile</div>
-                  <div style="font-size:0.82em; color:var(--text-secondary);">Synchronized across Net Logger, NTS Traffic Manager, and RadioPlanner via <code class="mono">W5CDN/shared/config.txt</code>.</div>
-                </div>
-                <span class="pill mono" style="border-color:var(--accent-blue); color:var(--accent-blue);">ALL 3 APPS • Net Logger • NTS • RadioPlanner</span>
+              <div>
+                <div style="font-weight:700;">Operator/Station</div>
+                <div style="font-size:0.82em; color:var(--text-secondary);">Default operator callsign, station identification, and home location.</div>
               </div>
-              <div class="form-grid-4">
+              <div class="form-grid-3">
                 <div class="field">
                   <label for="prefOperatorCall">Default Operator / NCS Callsign</label>
                   <input type="text" id="prefOperatorCall" class="input callsign-input" placeholder="W5CDN" />
@@ -921,35 +926,24 @@
                   <label for="prefOperatorQth">Default Place of Origin / QTH</label>
                   <input type="text" id="prefOperatorQth" class="input" placeholder="TYLER, TX" />
                 </div>
+              </div>
+              <div class="form-grid-2">
                 <div class="field">
                   <label for="prefHomeGrid">Home Grid Square</label>
                   <input type="text" id="prefHomeGrid" class="input mono" placeholder="EM22" />
-                </div>
-              </div>
-              <div class="form-grid-3">
-                <div class="field">
-                  <label for="prefNwsCounty">Home / Skywarn County (comma-separated)</label>
-                  <input type="text" id="prefNwsCounty" class="input" placeholder="e.g. Smith, Cherokee, Wood" />
                 </div>
                 <div class="field">
                   <label for="prefNwsState">Home State (2-Letter)</label>
                   <input type="text" id="prefNwsState" class="input mono" maxlength="2" style="text-transform:uppercase;" placeholder="e.g. TX" />
                 </div>
-                <div class="field">
-                  <label for="prefLookupCacheTtl">Callsign Lookup Cache TTL (Days)</label>
-                  <input type="number" id="prefLookupCacheTtl" class="input mono" min="1" max="365" value="30" />
-                </div>
               </div>
             </div>
 
-            <!-- Group 2: Net Logger Only (NCS & Check-In Defaults) -->
+            <!-- Section 2: Net Logger (NCS & Roll-Call Defaults) -->
             <div style="display:flex; flex-direction:column; gap:9px; padding:10px 12px; border:1px solid var(--border-strong); border-radius:var(--radius-sm); background:var(--bg-input);">
-              <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
-                <div>
-                  <div style="font-weight:700;">2. Net Logger (NCS &amp; Roll-Call Defaults)</div>
-                  <div style="font-size:0.82em; color:var(--text-secondary);">Applies to W5CDN Net Logger check-in entry and roll-call workflow.</div>
-                </div>
-                <span class="pill mono" style="border-color:var(--accent-amber); color:var(--accent-amber);">Net Logger Only</span>
+              <div>
+                <div style="font-weight:700;">Net Logger (NCS &amp; Roll-Call Defaults)</div>
+                <div style="font-size:0.82em; color:var(--text-secondary);">Applies to W5CDN Net Logger check-in entry and roll-call workflow.</div>
               </div>
               <div class="form-grid-3">
                 <div class="field">
@@ -970,15 +964,14 @@
                 </div>
               </div>
             </div>
+          </div>
 
-            <!-- Group 3: NTS Traffic Manager & Net Logger Radiograms -->
-            <div style="display:flex; flex-direction:column; gap:9px; padding:10px 12px; border:1px solid var(--border-strong); border-radius:var(--radius-sm); background:var(--bg-input);">
-              <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
-                <div>
-                  <div style="font-weight:700;">3. NTS Traffic Manager &amp; Radiogram Defaults</div>
-                  <div style="font-size:0.82em; color:var(--text-secondary);">Shared between W5CDN NTS Traffic Manager and Net Logger's ARRL Radiograms panel.</div>
-                </div>
-                <span class="pill mono" style="border-color:var(--accent-emerald); color:var(--accent-emerald);">NTS Traffic Manager • Net Logger Radiograms</span>
+          <!-- Tab 3: NTS Traffic & Radiogram Defaults -->
+          <div id="prefTabNts" class="hidden" style="display:flex; flex-direction:column; gap:12px;">
+            <div style="display:flex; flex-direction:column; gap:10px; padding:10px 12px; border:1px solid var(--border-strong); border-radius:var(--radius-sm); background:var(--bg-input);">
+              <div>
+                <div style="font-weight:700;">NTS Traffic &amp; Radiogram Defaults</div>
+                <div style="font-size:0.82em; color:var(--text-secondary);">Default message numbering, precedence, handling instructions, print layout, and radiograms routing folder settings.</div>
               </div>
               <div class="form-grid-4">
                 <div class="field">
@@ -1010,7 +1003,7 @@
                 <div class="field">
                   <label for="prefRadiogramsDir">NTS Radiograms Routing Folder</label>
                   <input type="text" id="prefRadiogramsDir" class="input mono" placeholder="radiograms (relative to app folder or full Windows path)" />
-                  <span style="font-size:0.82em; color:var(--text-muted);">Every created ARRL Radiogram is automatically saved here as a <code>.txt</code> file and shared with W5CDN NTS Traffic Manager.</span>
+                  <span style="font-size:0.82em; color:var(--text-muted);">Every created ARRL Radiogram is automatically saved here as a <code>.txt</code> file.</span>
                 </div>
                 <div class="field">
                   <label for="prefNtsAutoSyncSec">Shared Folder Auto-Sync Poll (Seconds, 0 = Off)</label>
@@ -1019,17 +1012,19 @@
                 </div>
               </div>
             </div>
+          </div>
 
-            <!-- Group 4: QRZ.com XML API Credentials -->
+          <!-- Tab 4: QRZ.com XML API Credentials & Lookup Cache -->
+          <div id="prefTabQrz" class="hidden" style="display:flex; flex-direction:column; gap:12px;">
             <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
               <div>
-                <div style="font-weight:700;">4. QRZ.com XML API Credentials</div>
+                <div style="font-weight:700;">QRZ.com XML API Credentials</div>
                 <div style="font-size:0.84em; color:var(--text-secondary);" id="prefQrzSourceInfo">
                   Credentials stored locally in SQLite. Falls back to Callook.info if blank or unavailable.
                 </div>
               </div>
-              <div style="display:flex; align-items:center; gap:6px;">
-                <span class="pill mono">ALL 3 APPS</span>
+              <div style="display:flex; align-items:center; gap:8px;">
+                <span class="qrz-status-pill unverified" id="qrzStatusPill">Unverified</span>
                 <button type="button" class="btn btn-sm" id="btnTestQrz">Test QRZ Login</button>
               </div>
             </div>
@@ -1053,15 +1048,29 @@
               Clear saved QRZ password from local preferences
             </label>
 
-            <div class="qrz-test-banner hidden" id="qrzTestBanner"></div>
-
-            <hr style="border:none; border-top:1px solid var(--border); margin:2px 0;" />
-
-            <div>
-              <div style="font-weight:700;">5. Skywarn / NWS Forecast Office Contact (Net Logger Only)</div>
-              <div style="font-size:0.84em; color:var(--text-secondary);">
-                How to contact your National Weather Service (WFO) office during severe weather nets.
+            <div class="form-grid-2">
+              <div class="field">
+                <label for="prefLookupCacheTtl">Callsign Lookup Cache TTL (Days)</label>
+                <input type="number" id="prefLookupCacheTtl" class="input mono" min="1" max="365" value="30" />
+                <span style="font-size:0.82em; color:var(--text-muted);">How long resolved callsign lookups remain cached locally before refreshing.</span>
               </div>
+            </div>
+
+            <div class="qrz-test-banner hidden" id="qrzTestBanner"></div>
+          </div>
+
+          <!-- Tab 5: Skywarn / NWS Forecast Office Contact -->
+          <div id="prefTabSkywarn" class="hidden" style="display:flex; flex-direction:column; gap:12px;">
+            <div>
+              <div style="font-weight:700;">Skywarn / NWS Forecast Office Contact</div>
+              <div style="font-size:0.84em; color:var(--text-secondary);">
+                Home Skywarn counties and National Weather Service (WFO) contact details for severe weather nets.
+              </div>
+            </div>
+
+            <div class="field">
+              <label for="prefNwsCounty">Home / Skywarn County (comma-separated)</label>
+              <input type="text" id="prefNwsCounty" class="input" placeholder="e.g. Smith, Cherokee, Wood" />
             </div>
 
             <div class="form-grid-2">
@@ -1101,10 +1110,11 @@
               <label for="prefNwsContactNotes">Skywarn Reporting Criteria &amp; NWS Contact Notes</label>
               <textarea id="prefNwsContactNotes" class="textarea" rows="2" placeholder="e.g. Immediate call-in: tornado, funnel cloud, wall cloud rotation, hail >= 1 in, wind >= 58 mph, flash flooding, structural damage."></textarea>
             </div>
+          </div>
 
-            <hr style="border:none; border-top:1px solid var(--border); margin:2px 0;" />
-
-            <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; padding:8px 10px; border:1px solid var(--border-strong); border-radius:var(--radius-sm); background:var(--bg-input);">
+          <!-- Tab 6: Backup & Restore -->
+          <div id="prefTabBackup" class="hidden" style="display:flex; flex-direction:column; gap:12px;">
+            <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; padding:12px 14px; border:1px solid var(--border-strong); border-radius:var(--radius-sm); background:var(--bg-input);">
               <div>
                 <div style="font-weight:700;">Backup &amp; Restore Archive (.zip)</div>
                 <div style="font-size:0.82em; color:var(--text-secondary);">Exports a full snapshot of <code>net_logger.db</code> and all saved <code>radiograms/*.txt</code> files.</div>
@@ -1115,14 +1125,16 @@
                 <input type="file" id="restoreBackupFile" accept=".zip,application/zip" class="hidden" />
               </div>
             </div>
+          </div>
 
-            <div id="updateSectionCard" style="display:flex; flex-direction:column; gap:8px; padding:8px 10px; border:1px solid var(--border-strong); border-radius:var(--radius-sm); background:var(--bg-input);">
+          <!-- Tab 7: Application Updates -->
+          <div id="prefTabUpdates" class="hidden" style="display:flex; flex-direction:column; gap:12px;">
+            <div id="updateSectionCard" style="display:flex; flex-direction:column; gap:8px; padding:12px 14px; border:1px solid var(--border-strong); border-radius:var(--radius-sm); background:var(--bg-input);">
               <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;">
                 <div>
                   <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
                     <span style="font-weight:700;">Application Updates</span>
-                    <span class="pill" id="updateVersionPill">v0.4.0</span>
-                    <span class="pill" id="updateModePill">CHECKING</span>
+                    <span class="pill" id="updateVersionPill">v0.5.0</span>
                   </div>
                   <div id="updateStatusText" style="font-size:0.82em; color:var(--text-secondary); margin-top:2px;">Check GitHub Releases for newer versions. Updates never run automatically during an open net.</div>
                 </div>
@@ -1132,7 +1144,7 @@
                   <a class="btn btn-sm hidden" id="updateReleaseLink" href="https://github.com/edenhare/w5cdn-net-logger/releases" target="_blank" rel="noopener noreferrer">Release Page</a>
                 </div>
               </div>
-              <pre id="updateReleaseNotes" class="hidden" style="margin:0; padding:6px 8px; max-height:110px; overflow:auto; white-space:pre-wrap; font-size:0.78em; border:1px solid var(--border); border-radius:var(--radius-sm); background:var(--bg-panel); color:var(--text-secondary);"></pre>
+              <pre id="updateReleaseNotes" class="hidden" style="margin:0; padding:6px 8px; max-height:220px; overflow:auto; white-space:pre-wrap; font-size:0.78em; border:1px solid var(--border); border-radius:var(--radius-sm); background:var(--bg-panel); color:var(--text-secondary);"></pre>
             </div>
           </div>
 
@@ -1345,8 +1357,12 @@
                   <button type="button" class="placeholder-chip" data-insert-tag="{{BAND}}">{{BAND}}</button>
                   <button type="button" class="placeholder-chip" data-insert-tag="{{MODE}}">{{MODE}}</button>
                   <button type="button" class="placeholder-chip" data-insert-tag="{{TONE}}">{{TONE}}</button>
-                  <button type="button" class="placeholder-chip" data-insert-tag="{{UTC_TIME}}">{{UTC_TIME}}</button>
-                  <button type="button" class="placeholder-chip" data-insert-tag="{{UTC_DATE}}">{{UTC_DATE}}</button>
+                  <button type="button" class="placeholder-chip" data-insert-tag="{{UTC_TIME}}" title="Current UTC time (HH:MM)">{{UTC_TIME}}</button>
+                  <button type="button" class="placeholder-chip" data-insert-tag="{{UTC_DATE}}" title="Current UTC date (YYYY-MM-DD)">{{UTC_DATE}}</button>
+                  <button type="button" class="placeholder-chip" data-insert-tag="{{LOCAL_TIME}}" title="Current local time (HH:MM)">{{LOCAL_TIME}}</button>
+                  <button type="button" class="placeholder-chip" data-insert-tag="{{LOCAL_DATE}}" title="Current local date (YYYY-MM-DD)">{{LOCAL_DATE}}</button>
+                  <button type="button" class="placeholder-chip" data-insert-tag="{{LOCAL_TZ}}" title="Local timezone abbreviation (e.g. CST / CDT)">{{LOCAL_TZ}}</button>
+                  <button type="button" class="placeholder-chip" data-insert-tag="{{LOCAL_UTC_TIME}}" title="Both local time with timezone and UTC (e.g. 15:36 CST / 21:36 UTC)">{{LOCAL_UTC_TIME}}</button>
                   <button type="button" class="placeholder-chip" data-insert-tag="{{CHECKIN_COUNT}}">{{CHECKIN_COUNT}}</button>
                   <button type="button" class="placeholder-chip" data-insert-tag="{{TRAFFIC_COUNT}}">{{TRAFFIC_COUNT}}</button>
                   <button type="button" class="placeholder-chip" data-insert-tag="{{RADIOGRAM_COUNT}}">{{RADIOGRAM_COUNT}}</button>
@@ -1368,6 +1384,7 @@
                 </div>
               </div>
             </div>
+          </div>
           </div>
         </div>
         <div class="modal-footer">
@@ -1834,7 +1851,8 @@
           <div class="shortcut-item"><span>Show This Help</span><span><span class="kbd">?</span> or <span class="kbd">F1</span></span></div>
         </div>
       </div>
-      <div class="modal-footer">
+      <div class="modal-footer" style="justify-content:space-between; flex-wrap:wrap; gap:8px;">
+        <button type="button" class="btn btn-sm" id="btnHelpReportBug">Report a Bug on GitHub ↗</button>
         <button class="btn btn-primary" data-close-modal="shortcutsBackdrop">Got It</button>
       </div>
     </div>
@@ -2199,6 +2217,29 @@
           </div>
         </div>
       </form>
+    </div>
+  </div>
+
+  <!-- Modal: Persistent Error Acknowledgement & GitHub Bug Report -->
+  <div class="modal-backdrop error-alert-backdrop hidden" id="errorAlertBackdrop">
+    <div class="modal error-alert-modal" role="alertdialog" aria-modal="true" aria-labelledby="errorAlertTitle" aria-describedby="errorAlertMessage">
+      <div class="modal-header error-alert-header">
+        <h2 id="errorAlertTitle">Error</h2>
+        <button type="button" class="btn btn-ghost btn-sm" id="btnErrorCloseTop" aria-label="Dismiss error">✕</button>
+      </div>
+      <div class="modal-body">
+        <pre class="error-detail-box mono" id="errorAlertMessage"></pre>
+        <div style="font-size:0.82em; color:var(--text-muted);">
+          Copy the error details above or open a pre-filled GitHub issue (passwords and API keys are automatically redacted).
+        </div>
+      </div>
+      <div class="modal-footer" style="justify-content:space-between; flex-wrap:wrap; gap:8px;">
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button type="button" class="btn btn-sm" id="btnErrorCopy">Copy Error</button>
+          <button type="button" class="btn btn-sm" id="btnErrorReportBug">Report Bug on GitHub ↗</button>
+        </div>
+        <button type="button" class="btn btn-primary btn-sm" id="btnErrorDismiss">OK</button>
+      </div>
     </div>
   </div>
 

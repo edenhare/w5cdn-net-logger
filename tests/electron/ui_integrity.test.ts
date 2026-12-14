@@ -75,9 +75,60 @@ describe("Static UI integrity, theme hygiene, and JS safety", () => {
       expect(tagMatch![0]).toContain('spellcheck="true"');
     }
 
-    for (const id of ["btnQuickNoteRadiogram", "quickNoteRgBadge", "btnSaveAndAddAnotherRg"]) {
+    for (const id of [
+      "btnQuickNoteRadiogram",
+      "quickNoteRgBadge",
+      "btnSaveAndAddAnotherRg",
+      "suiteAppSwitcher",
+      "prefTabOperator",
+      "prefTabNts",
+      "prefTabQrz",
+      "prefTabSkywarn",
+      "prefTabBackup",
+      "prefTabUpdates",
+      "qrzStatusPill",
+      "btnUpdateBanner",
+    ]) {
       expect(html).toContain(`id="${id}"`);
     }
+
+    const prefTabOpStart = html.indexOf('id="prefTabOperator"');
+    const prefTabNtsStart = html.indexOf('id="prefTabNts"');
+    const prefTabQrzStart = html.indexOf('id="prefTabQrz"');
+    const prefTabSkywarnStart = html.indexOf('id="prefTabSkywarn"');
+    const prefTabBackupStart = html.indexOf('id="prefTabBackup"');
+    const prefTabUpdatesStart = html.indexOf('id="prefTabUpdates"');
+    const prefTabNetDefStart = html.indexOf('id="prefTabNetDefaults"');
+    const opSlice = html.slice(prefTabOpStart, prefTabNtsStart);
+    const qrzSlice = html.slice(prefTabQrzStart, prefTabSkywarnStart);
+    const skywarnSlice = html.slice(prefTabSkywarnStart, prefTabBackupStart);
+    const backupSlice = html.slice(prefTabBackupStart, prefTabUpdatesStart);
+    const updatesSlice = html.slice(prefTabUpdatesStart, prefTabNetDefStart);
+    expect(opSlice).not.toContain("ALL 3 APPS");
+    expect(opSlice).not.toContain("Synchronized across Net Logger");
+    expect(opSlice).not.toContain('id="prefLookupCacheTtl"');
+    expect(qrzSlice).not.toContain("ALL 3 APPS");
+    expect(qrzSlice).toContain('id="qrzStatusPill"');
+    expect(qrzSlice).toContain('id="prefLookupCacheTtl"');
+    expect(skywarnSlice).toContain('id="prefNwsCounty"');
+    expect(backupSlice).toContain('id="btnDownloadBackup"');
+    expect(updatesSlice).toContain('id="updateSectionCard"');
+
+    const topbarMatch = /<header class="topbar">([\s\S]*?)<\/header>/i.exec(html);
+    expect(topbarMatch).not.toBeNull();
+    expect(topbarMatch![1]).not.toContain("suiteAppSwitcher");
+    expect(topbarMatch![1]).not.toContain("suite-switcher");
+
+    const navRailMatch = /<nav class="nav-rail"[\s\S]*?<\/nav>/i.exec(html);
+    expect(navRailMatch).not.toBeNull();
+    const newNetIdx = navRailMatch![0].indexOf('id="btnNewNet"');
+    const netsIdx = navRailMatch![0].indexOf('id="btnToggleSidebar"');
+    expect(newNetIdx).toBeGreaterThan(-1);
+    expect(netsIdx).toBeGreaterThan(newNetIdx);
+    const switcherIdx = navRailMatch![0].indexOf('id="suiteAppSwitcher"');
+    const helpIdx = navRailMatch![0].indexOf('id="btnShortcuts"');
+    expect(switcherIdx).toBeGreaterThan(-1);
+    expect(helpIdx).toBeGreaterThan(switcherIdx);
 
     const css = fs.readFileSync(STYLES_CSS, "utf-8");
     const colAct = /\.col-actions\s*\{([^}]+)\}/.exec(css);

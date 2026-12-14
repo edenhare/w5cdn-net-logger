@@ -269,6 +269,8 @@ export interface DigitalRoutingConfig {
   bpq_pass_set?: boolean;
 }
 
+export type QrzVerificationStatus = "verified" | "invalid" | "unverified";
+
 /**
  * Data contract and TypeScript shape for preferences response.
  */
@@ -298,6 +300,8 @@ export interface PreferencesResponse {
   qrz_pass_set: boolean;
   qrz_source: "preferences" | "mixed" | "env" | "none";
   qrz_configured: boolean;
+  qrz_status: QrzVerificationStatus;
+  qrz_verified: boolean;
   radiograms_dir: string;
   nws_county: string;
   nws_state: string;
