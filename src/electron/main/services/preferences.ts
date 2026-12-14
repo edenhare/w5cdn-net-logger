@@ -17,6 +17,7 @@
  * You should have received a copy of the GNU General Public License
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
+import fs from "node:fs";
 import path from "node:path";
 import {
   SUITE_PREFERENCE_GROUPS,
@@ -60,6 +61,7 @@ import {
   type NwsContactConfig,
   type PanelLayoutEntry,
   type PreferencesResponse,
+  type QrzVerificationStatus,
   type ScriptPanelOrientation,
   type ScriptPanelPosition,
   type ThemeName,
@@ -270,14 +272,191 @@ export function getOperatorCall(db: NetLoggerDb, env: Record<string, string | un
   return (env.OPERATOR_CALL || "W5CDN").trim().toUpperCase() || "W5CDN";
 }
 
+interface SharedQrzCredentialsPayload {
+  qrz_user: string;
+  qrz_pass: string;
+  qrz_status: QrzVerificationStatus;
+  updated_at: string;
+}
+
+function normalizeQrzStatus(raw: unknown): QrzVerificationStatus {
+  const s = String(raw || "").trim().toLowerCase();
+  if (s === "verified") return "verified";
+  if (s === "invalid" || s === "failed") return "invalid";
+  return "unverified";
+}
+
+function getSharedQrzConfigPath(
+  db: NetLoggerDb,
+  env: Record<string, string | undefined> = process.env
+): string {
+  return path.join(path.dirname(getRadiogramsDir(db, env)), "qrz-credentials.json");
+}
+
+function readSharedQrzCredentials(filePath: string): SharedQrzCredentialsPayload | null {
+  if (!filePath || !fs.existsSync(filePath)) return null;
+  try {
+    const raw = JSON.parse(fs.readFileSync(filePath, "utf-8")) as Record<string, unknown>;
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+    return {
+      qrz_user: cleanSingleLine(raw.qrz_user ?? "", 120),
+      qrz_pass: typeof raw.qrz_pass === "string" ? raw.qrz_pass.replace(/[\x00\r\n]/g, "").slice(0, 200) : "",
+      qrz_status: normalizeQrzStatus(raw.qrz_status),
+      updated_at: typeof raw.updated_at === "string" ? raw.updated_at : "",
+    };
+  } catch {
+    return null;
+  }
+}
+
+function writeSharedQrzCredentials(filePath: string, payload: SharedQrzCredentialsPayload): void {
+  if (!filePath) return;
+  try {
+    fs.mkdirSync(path.dirname(filePath), { recursive: true });
+    const tmpPath = `${filePath}.tmp`;
+    fs.writeFileSync(tmpPath, JSON.stringify(payload, null, 2) + "\n", "utf-8");
+    fs.renameSync(tmpPath, filePath);
+    if (process.platform !== "win32") {
+      try {
+        fs.chmodSync(filePath, 0o600);
+      } catch {
+        // ignore on non-POSIX mounts
+      }
+    }
+  } catch {
+    // non-fatal if shared folder is read-only
+  }
+}
+
+function shouldUseSharedQrz(shared: SharedQrzCredentialsPayload | null, localUpdatedAt: string): boolean {
+  if (!shared || !shared.updated_at) return false;
+  if (!localUpdatedAt) return true;
+  return shared.updated_at > localUpdatedAt;
+}
+
+function resolveEffectiveQrzState(
+  db: NetLoggerDb,
+  env: Record<string, string | undefined> = process.env
+): {
+  prefUser: string;
+  prefPass: string;
+  envUser: string;
+  envPass: string;
+  effectiveUser: string;
+  effectivePass: string;
+  qrz_source: PreferencesResponse["qrz_source"];
+  qrz_configured: boolean;
+  qrz_status: QrzVerificationStatus;
+  qrz_verified: boolean;
+} {
+  const stored = db.getStoredSettings();
+  const shared = readSharedQrzCredentials(getSharedQrzConfigPath(db, env));
+  const useShared = shouldUseSharedQrz(shared, stored.qrz_updated_at || "");
+
+  const prefUser = useShared ? shared!.qrz_user : (stored.qrz_user || "").trim();
+  const prefPass = useShared ? shared!.qrz_pass : (stored.qrz_pass || "").trim();
+  const envUser = (env.QRZ_USER || "").trim();
+  const envPass = (env.QRZ_PASS || "").trim();
+  const effectiveUser = prefUser || envUser;
+  const effectivePass = prefPass || envPass;
+  const qrz_source: PreferencesResponse["qrz_source"] =
+    prefUser && prefPass
+      ? "preferences"
+      : (prefUser || prefPass) && effectiveUser && effectivePass
+        ? "mixed"
+        : envUser && envPass
+          ? "env"
+          : "none";
+
+  const rawStatus: QrzVerificationStatus = useShared
+    ? shared!.qrz_status
+    : stored.qrz_status
+      ? normalizeQrzStatus(stored.qrz_status)
+      : stored.qrz_verified === "1"
+        ? "verified"
+        : "unverified";
+
+  const qrz_configured = Boolean(effectiveUser && effectivePass);
+  const qrz_status: QrzVerificationStatus =
+    rawStatus === "verified" && !qrz_configured ? "unverified" : rawStatus;
+  const qrz_verified = Boolean(qrz_configured && qrz_status === "verified");
+
+  return {
+    prefUser,
+    prefPass,
+    envUser,
+    envPass,
+    effectiveUser,
+    effectivePass,
+    qrz_source,
+    qrz_configured,
+    qrz_status,
+    qrz_verified,
+  };
+}
+
 export function getEffectiveQrzCredentials(
   db: NetLoggerDb,
   env: Record<string, string | undefined> = process.env
 ): [string, string] {
+  const qrz = resolveEffectiveQrzState(db, env);
+  return [qrz.effectiveUser, qrz.effectivePass];
+}
+
+export function recordQrzVerificationResult(
+  db: NetLoggerDb,
+  ok: boolean,
+  env: Record<string, string | undefined> = process.env
+): QrzVerificationStatus {
+  const now = utcNowIso();
+  const qrz = resolveEffectiveQrzState(db, env);
+  const nextStatus: QrzVerificationStatus = ok ? "verified" : "invalid";
+  db.setSetting("qrz_user", qrz.prefUser, now);
+  db.setSetting("qrz_pass", qrz.prefPass, now);
+  db.setSetting("qrz_status", nextStatus, now);
+  db.setSetting("qrz_verified", ok ? "1" : "0", now);
+  db.setSetting("qrz_updated_at", now, now);
+  db.persist();
+  writeSharedQrzCredentials(getSharedQrzConfigPath(db, env), {
+    qrz_user: qrz.effectiveUser,
+    qrz_pass: qrz.effectivePass,
+    qrz_status: nextStatus,
+    updated_at: now,
+  });
+  return nextStatus;
+}
+
+export function syncRestoredSharedSettings(
+  db: NetLoggerDb,
+  env: Record<string, string | undefined> = process.env
+): void {
+  const now = utcNowIso();
   const stored = db.getStoredSettings();
-  const user = (stored.qrz_user || "").trim() || (env.QRZ_USER || "").trim();
-  const pass = (stored.qrz_pass || "").trim() || (env.QRZ_PASS || "").trim();
-  return [user, pass];
+  db.setSetting("qrz_updated_at", now, now);
+  db.setSetting("digital_routing_updated_at", now, now);
+  db.persist();
+
+  const sharedQrzPath = getSharedQrzConfigPath(db, env);
+  if (fs.existsSync(sharedQrzPath)) {
+    const rawStatus = stored.qrz_status
+      ? normalizeQrzStatus(stored.qrz_status)
+      : stored.qrz_verified === "1"
+        ? "verified"
+        : "unverified";
+    writeSharedQrzCredentials(sharedQrzPath, {
+      qrz_user: (stored.qrz_user || "").trim(),
+      qrz_pass: (stored.qrz_pass || "").trim(),
+      qrz_status: rawStatus,
+      updated_at: now,
+    });
+  }
+
+  const sharedDigitalPath = getSharedDigitalConfigPath(db, env);
+  if (fs.existsSync(sharedDigitalPath)) {
+    const localDr = sanitizeDigitalRouting(stored.digital_routing);
+    const localPass = (stored.bpq_pass || "").trim();
+    writeSharedDigitalRouting(sharedDigitalPath, loggerDigitalToShared(localDr, localPass, now));
+  }
 }
 
 export function getEffectiveBpqPassword(
@@ -285,7 +464,170 @@ export function getEffectiveBpqPassword(
   env: Record<string, string | undefined> = process.env
 ): string {
   const stored = db.getStoredSettings();
+  const shared = readSharedDigitalRouting(getSharedDigitalConfigPath(db, env));
+  if (shouldUseSharedDigital(shared, stored.digital_routing_updated_at || "")) {
+    return (shared?.bpq_pass || "").trim() || (env.BPQ_PASS || "").trim();
+  }
   return (stored.bpq_pass || "").trim() || (env.BPQ_PASS || "").trim();
+}
+
+interface SharedDigitalRoutingPayload {
+  packet_enabled: boolean;
+  winlink_enabled: boolean;
+  method: "bpq_telnet" | "pat" | "outbox";
+  default_to: string;
+  bpq_host: string;
+  bpq_port: number;
+  bpq_bbs_cmd: string;
+  bpq_user: string;
+  bpq_pass: string;
+  bpq_nts_type: "SP" | "ST";
+  bpq_wl_prefix: string;
+  bpq_webmail_url: string;
+  pat_url: string;
+  outbox_dir: string;
+  updated_at: string;
+}
+
+function getSharedDigitalConfigPath(
+  db: NetLoggerDb,
+  env: Record<string, string | undefined> = process.env
+): string {
+  return path.join(path.dirname(getRadiogramsDir(db, env)), "digital-routing.json");
+}
+
+function readSharedDigitalRouting(filePath: string): SharedDigitalRoutingPayload | null {
+  if (!filePath || !fs.existsSync(filePath)) return null;
+  try {
+    const raw = JSON.parse(fs.readFileSync(filePath, "utf-8")) as Record<string, unknown>;
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+    const rawMethod = String(raw.method || "bpq_telnet").trim().toLowerCase();
+    const method: "bpq_telnet" | "pat" | "outbox" =
+      rawMethod === "pat" || rawMethod === "outbox" ? rawMethod : "bpq_telnet";
+    const parsedPort = Number.parseInt(String(raw.bpq_port ?? 8010), 10);
+    return {
+      packet_enabled: Boolean(raw.packet_enabled),
+      winlink_enabled: Boolean(raw.winlink_enabled),
+      method,
+      default_to: cleanSingleLine(raw.default_to ?? "", 120),
+      bpq_host: sanitizeHost(raw.bpq_host ?? ""),
+      bpq_port: Number.isFinite(parsedPort) && parsedPort >= 1 && parsedPort <= 65535 ? parsedPort : 8010,
+      bpq_bbs_cmd: cleanSingleLine(raw.bpq_bbs_cmd ?? "BBS", 40).toUpperCase(),
+      bpq_user: cleanSingleLine(raw.bpq_user ?? "", 40),
+      bpq_pass: String(raw.bpq_pass ?? "").replace(/[\x00\r\n]/g, ""),
+      bpq_nts_type: String(raw.bpq_nts_type ?? "SP").toUpperCase() === "ST" ? "ST" : "SP",
+      bpq_wl_prefix: cleanSingleLine(raw.bpq_wl_prefix ?? "RMS:", 24).toUpperCase(),
+      bpq_webmail_url: sanitizeHttpUrl(raw.bpq_webmail_url ?? "", "http", 240),
+      pat_url: sanitizeHttpUrl(raw.pat_url ?? "", "http", 240),
+      outbox_dir: sanitizeFolderPath(raw.outbox_dir ?? "", 400),
+      updated_at: String(raw.updated_at ?? "").trim(),
+    };
+  } catch {
+    return null;
+  }
+}
+
+function writeSharedDigitalRouting(filePath: string, payload: SharedDigitalRoutingPayload): void {
+  if (!filePath) return;
+  try {
+    fs.mkdirSync(path.dirname(filePath), { recursive: true });
+    const tmp = `${filePath}.${process.pid}.${Date.now()}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(payload, null, 2) + "\n", "utf-8");
+    try {
+      if (process.platform !== "win32") fs.chmodSync(tmp, 0o600);
+    } catch {
+      // ignore chmod errors on non-POSIX mounts
+    }
+    fs.renameSync(tmp, filePath);
+  } catch {
+    // non-fatal if shared dir is read-only
+  }
+}
+
+function shouldUseSharedDigital(
+  shared: SharedDigitalRoutingPayload | null,
+  localUpdatedAt: string
+): boolean {
+  if (!shared) return false;
+  if (!localUpdatedAt) return true;
+  return Boolean(shared.updated_at && shared.updated_at > localUpdatedAt);
+}
+
+function loggerDigitalToShared(
+  dr: DigitalRoutingConfig,
+  bpqPass: string,
+  updatedAt: string
+): SharedDigitalRoutingPayload {
+  const method: "bpq_telnet" | "pat" | "outbox" =
+    dr.transport === "bpq_telnet" || dr.tnc_protocol === "BPQ Telnet"
+      ? "bpq_telnet"
+      : dr.transport === "pat" || dr.tnc_protocol === "Pat HTTP"
+        ? "pat"
+        : "outbox";
+  return {
+    packet_enabled: Boolean(dr.packet_enabled),
+    winlink_enabled: Boolean(dr.winlink_enabled),
+    method,
+    default_to: dr.winlink_to_default || "",
+    bpq_host: method === "bpq_telnet" ? dr.tnc_host || "" : "",
+    bpq_port: method === "bpq_telnet" ? dr.tnc_port || 8010 : 8010,
+    bpq_bbs_cmd: dr.bpq_bbs_cmd ?? "BBS",
+    bpq_user: dr.bpq_user || "",
+    bpq_pass: bpqPass || "",
+    bpq_nts_type: dr.bpq_nts_msg_type === "ST" ? "ST" : "SP",
+    bpq_wl_prefix: dr.bpq_winlink_prefix ?? "RMS:",
+    bpq_webmail_url: dr.bpq_webmail_url || "",
+    pat_url: dr.pat_url || "",
+    outbox_dir: dr.outbox_dir || "",
+    updated_at: updatedAt,
+  };
+}
+
+function mergeSharedDigitalIntoLogger(
+  localDr: DigitalRoutingConfig,
+  shared: SharedDigitalRoutingPayload
+): DigitalRoutingConfig {
+  let transport = "bpq_telnet";
+  let tnc_protocol = "BPQ Telnet";
+  let station_mode: DigitalRoutingConfig["station_mode"] = "remote_lan";
+  let tnc_host = localDr.tnc_host;
+  let tnc_port = localDr.tnc_port;
+
+  if (shared.method === "bpq_telnet") {
+    transport = "bpq_telnet";
+    tnc_protocol = "BPQ Telnet";
+    tnc_host = shared.bpq_host || "127.0.0.1";
+    tnc_port = shared.bpq_port || 8010;
+    station_mode =
+      tnc_host === "127.0.0.1" || tnc_host.toLowerCase() === "localhost" ? "local" : "remote_lan";
+  } else if (shared.method === "pat") {
+    transport = "pat";
+    tnc_protocol = "Pat HTTP";
+    station_mode = /127\.0\.0\.1|localhost/i.test(shared.pat_url || "127.0.0.1") ? "local" : "remote_lan";
+  } else {
+    transport = shared.winlink_enabled ? "winlink_express" : "packet_bbs";
+    tnc_protocol = "None / Manual Relay";
+    station_mode = /^\\\\|^\/mnt\/|^\/media\//i.test(shared.outbox_dir || "") ? "remote_lan" : "local";
+  }
+
+  return sanitizeDigitalRouting({
+    ...localDr,
+    packet_enabled: shared.packet_enabled,
+    winlink_enabled: shared.winlink_enabled,
+    station_mode,
+    transport,
+    tnc_protocol,
+    tnc_host,
+    tnc_port,
+    bpq_user: shared.bpq_user,
+    bpq_bbs_cmd: shared.bpq_bbs_cmd,
+    bpq_nts_msg_type: shared.bpq_nts_type,
+    bpq_winlink_prefix: shared.bpq_wl_prefix,
+    bpq_webmail_url: shared.bpq_webmail_url,
+    winlink_to_default: shared.default_to,
+    pat_url: shared.pat_url || localDr.pat_url,
+    outbox_dir: shared.outbox_dir,
+  });
 }
 
 export function getRadiogramsDir(
@@ -348,25 +690,18 @@ export function getPreferences(
       script_panel_position === "top" || script_panel_position === "bottom" ? "horizontal" : "vertical";
   }
 
-  const prefUser = (stored.qrz_user || "").trim();
-  const prefPass = (stored.qrz_pass || "").trim();
-  const envUser = (env.QRZ_USER || "").trim();
-  const envPass = (env.QRZ_PASS || "").trim();
-  const effectiveUser = prefUser || envUser;
-  const effectivePass = prefPass || envPass;
-  const qrz_source: PreferencesResponse["qrz_source"] =
-    prefUser && prefPass
-      ? "preferences"
-      : (prefUser || prefPass) && effectiveUser && effectivePass
-        ? "mixed"
-        : envUser && envPass
-          ? "env"
-          : "none";
+  const qrzState = resolveEffectiveQrzState(db, env);
 
-  const dr = sanitizeDigitalRouting(stored.digital_routing);
   const rgDir = getRadiogramsDir(db, env);
-  const sharedCfgPath = path.join(path.dirname(rgDir), "config.txt");
+  const sharedDir = path.dirname(rgDir);
+  const sharedCfgPath = path.join(sharedDir, "config.txt");
   const sharedSuite = readSharedSuitePreferences(sharedCfgPath);
+
+  const localDr = sanitizeDigitalRouting(stored.digital_routing);
+  const sharedDigital = readSharedDigitalRouting(path.join(sharedDir, "digital-routing.json"));
+  const dr = shouldUseSharedDigital(sharedDigital, stored.digital_routing_updated_at || "")
+    ? mergeSharedDigitalIntoLogger(localDr, sharedDigital!)
+    : localDr;
 
   const ttlDays = parseIntSetting(stored.lookup_cache_ttl_days || env.LOOKUP_CACHE_TTL_DAYS, sharedSuite.lookup_cache_ttl_days || 30, 1, 365);
   const startMsgNum = parseIntSetting(stored.nts_start_msg_number || env.NTS_START_MSG_NUMBER, sharedSuite.nts_start_msg_number || 1, 1, 999999);
@@ -406,10 +741,12 @@ export function getPreferences(
     nts_default_hx: normalizeArrlHx(stored.nts_default_hx || env.NTS_DEFAULT_HX || sharedSuite.nts_default_hx || ""),
     nts_default_print_layout,
     nts_auto_sync_interval_sec,
-    qrz_user: effectiveUser,
-    qrz_pass_set: Boolean(effectivePass),
-    qrz_source,
-    qrz_configured: Boolean(effectiveUser && effectivePass),
+    qrz_user: qrzState.effectiveUser,
+    qrz_pass_set: Boolean(qrzState.effectivePass),
+    qrz_source: qrzState.qrz_source,
+    qrz_configured: qrzState.qrz_configured,
+    qrz_status: qrzState.qrz_status,
+    qrz_verified: qrzState.qrz_verified,
     radiograms_dir: rgDir,
     nws_county: (stored.nws_county || env.HOME_COUNTY || "").trim(),
     nws_state: (stored.nws_state || env.HOME_STATE || "").trim().toUpperCase(),
@@ -534,15 +871,54 @@ export function updatePreferences(
       db.setSetting("nts_auto_sync_interval_sec", String(Math.floor(syncSec)), now);
     }
   }
+  const prevQrzState = resolveEffectiveQrzState(db, env);
+  const prevQrzUser = prevQrzState.prefUser;
+  const prevQrzPass = prevQrzState.prefPass;
+  let nextQrzUser = prevQrzUser;
+  let nextQrzPass = prevQrzPass;
+  let qrzTouched = false;
+  let qrzCredsChanged = false;
   if (payload.qrz_user !== undefined) {
-    db.setSetting("qrz_user", cleanSingleLine(payload.qrz_user, 120), now);
+    nextQrzUser = cleanSingleLine(payload.qrz_user, 120);
+    if (nextQrzUser !== prevQrzUser) qrzCredsChanged = true;
+    db.setSetting("qrz_user", nextQrzUser, now);
+    qrzTouched = true;
   }
   if (payload.clear_qrz_pass === true) {
+    if (prevQrzPass) qrzCredsChanged = true;
+    nextQrzPass = "";
     db.setSetting("qrz_pass", "", now);
+    qrzTouched = true;
   } else if (payload.qrz_pass !== undefined) {
     const pass = String(payload.qrz_pass);
     if (/[\x00\r\n]/.test(pass)) throw new ApiError(422, "Password cannot contain newline or NUL characters");
-    if (pass) db.setSetting("qrz_pass", pass, now);
+    if (pass) {
+      if (pass !== prevQrzPass) qrzCredsChanged = true;
+      nextQrzPass = pass;
+      db.setSetting("qrz_pass", pass, now);
+      qrzTouched = true;
+    }
+  }
+  if (qrzCredsChanged) {
+    db.setSetting("qrz_user", nextQrzUser, now);
+    db.setSetting("qrz_pass", nextQrzPass, now);
+    db.setSetting("qrz_status", "unverified", now);
+    db.setSetting("qrz_verified", "0", now);
+    db.setSetting("qrz_updated_at", now, now);
+    writeSharedQrzCredentials(getSharedQrzConfigPath(db, env), {
+      qrz_user: nextQrzUser,
+      qrz_pass: nextQrzPass,
+      qrz_status: "unverified",
+      updated_at: now,
+    });
+  } else if (qrzTouched && !fs.existsSync(getSharedQrzConfigPath(db, env)) && (nextQrzUser || nextQrzPass)) {
+    db.setSetting("qrz_updated_at", now, now);
+    writeSharedQrzCredentials(getSharedQrzConfigPath(db, env), {
+      qrz_user: nextQrzUser,
+      qrz_pass: nextQrzPass,
+      qrz_status: prevQrzState.qrz_status,
+      updated_at: now,
+    });
   }
 
   if (payload.radiograms_dir !== undefined) {
@@ -580,17 +956,47 @@ export function updatePreferences(
     }
     db.setSetting("net_type_defaults", JSON.stringify(sanitizeNetTypeDefaults(merged)), now);
   }
+  const prevEffectiveDr = (() => {
+    const localDr = sanitizeDigitalRouting(stored.digital_routing);
+    const sharedDigital = readSharedDigitalRouting(getSharedDigitalConfigPath(db, env));
+    return shouldUseSharedDigital(sharedDigital, stored.digital_routing_updated_at || "")
+      ? mergeSharedDigitalIntoLogger(localDr, sharedDigital!)
+      : localDr;
+  })();
+  const prevEffectiveBpqPass = getEffectiveBpqPassword(db, env);
+  const prevSharedSnapshot = loggerDigitalToShared(prevEffectiveDr, prevEffectiveBpqPass, "");
+
+  let digitalTouched = false;
+  let nextDr = prevEffectiveDr;
+  let nextBpqPass = prevEffectiveBpqPass;
   if (payload.digital_routing !== undefined) {
-    const cur = sanitizeDigitalRouting(stored.digital_routing);
-    const merged = { ...cur, ...parseJsonObject(payload.digital_routing) };
-    db.setSetting("digital_routing", JSON.stringify(sanitizeDigitalRouting(merged)), now);
+    const merged = { ...prevEffectiveDr, ...parseJsonObject(payload.digital_routing) };
+    nextDr = sanitizeDigitalRouting(merged);
+    db.setSetting("digital_routing", JSON.stringify(nextDr), now);
+    digitalTouched = true;
   }
   if (payload.clear_bpq_pass === true) {
+    nextBpqPass = "";
     db.setSetting("bpq_pass", "", now);
+    digitalTouched = true;
   } else if (payload.bpq_pass !== undefined) {
     const pass = String(payload.bpq_pass);
     if (/[\x00\r\n]/.test(pass)) throw new ApiError(422, "Password cannot contain newline or NUL characters");
-    if (pass) db.setSetting("bpq_pass", pass, now);
+    if (pass) {
+      nextBpqPass = pass;
+      db.setSetting("bpq_pass", pass, now);
+      digitalTouched = true;
+    }
+  }
+  if (digitalTouched) {
+    const nextSharedSnapshot = loggerDigitalToShared(nextDr, nextBpqPass, "");
+    const sharedDigitalPath = getSharedDigitalConfigPath(db, env);
+    const changed = JSON.stringify(prevSharedSnapshot) !== JSON.stringify(nextSharedSnapshot);
+    if (changed || !fs.existsSync(sharedDigitalPath)) {
+      db.setSetting("digital_routing_updated_at", now, now);
+      db.setSetting("bpq_pass", nextBpqPass, now);
+      writeSharedDigitalRouting(sharedDigitalPath, { ...nextSharedSnapshot, updated_at: now });
+    }
   }
   if (payload.ncs_script !== undefined) {
     db.setSetting("ncs_script", String(payload.ncs_script).slice(0, 20000), now);

@@ -24,6 +24,7 @@ import path from "node:path";
 import JSZip from "jszip";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { NetLoggerDb } from "../../src/electron/main/db";
+import { resolveNetLoggerDataPaths } from "../../src/electron/main/dataLayout";
 import { ApiRouter } from "../../src/electron/main/router";
 import { CallsignLookupService } from "../../src/electron/main/services/lookup";
 import { NwsWeatherService } from "../../src/electron/main/services/nws";
@@ -343,10 +344,27 @@ describe("Electron Phase 2 Full Router & Services Parity", () => {
     expect((await r.dispatch({ method: "POST", path: "/api/update/apply" })).status).toBe(200);
     expect((await r.dispatch({ method: "GET", path: "/api/does-not-exist" })).status).toBe(404);
 
-    // QRZ test & lookup
+    // QRZ test, verification persistence, & lookup
     await r.dispatch({ method: "PUT", path: "/api/preferences", body: { qrz_user: "W5CDN", qrz_pass: "pw" } });
+    const preTestPrefs = (await r.dispatch({ method: "GET", path: "/api/preferences" })).body as { qrz_verified: boolean };
+    expect(preTestPrefs.qrz_verified).toBe(false);
     const qrzTest = await r.dispatch({ method: "POST", path: "/api/preferences/test-qrz", body: {} });
-    expect((qrzTest.body as { ok: boolean }).ok).toBe(true);
+    expect((qrzTest.body as { ok: boolean; qrz_verified: boolean }).ok).toBe(true);
+    expect((qrzTest.body as { ok: boolean; qrz_verified: boolean }).qrz_verified).toBe(true);
+    const postTestPrefs = (await r.dispatch({ method: "GET", path: "/api/preferences" })).body as { qrz_verified: boolean };
+    expect(postTestPrefs.qrz_verified).toBe(true);
+    // Updating unrelated preferences preserves QRZ verified status
+    const afterUnrelated = (
+      await r.dispatch({ method: "PUT", path: "/api/preferences", body: { operator_name: "Eden" } })
+    ).body as { qrz_verified: boolean };
+    expect(afterUnrelated.qrz_verified).toBe(true);
+    // Changing QRZ credentials resets verified status to false
+    const afterUserChange = (
+      await r.dispatch({ method: "PUT", path: "/api/preferences", body: { qrz_user: "W5CDN2" } })
+    ).body as { qrz_verified: boolean };
+    expect(afterUserChange.qrz_verified).toBe(false);
+    await r.dispatch({ method: "PUT", path: "/api/preferences", body: { qrz_user: "W5CDN", qrz_pass: "pw" } });
+    await r.dispatch({ method: "POST", path: "/api/preferences/test-qrz", body: {} });
     const look = await r.dispatch({ method: "GET", path: "/api/lookup/W5CDN?refresh=true" });
     expect((look.body as { source: string; qth: string }).source).toBe("qrz");
 
@@ -513,5 +531,256 @@ describe("Electron Phase 2 Full Router & Services Parity", () => {
       body: { secondary_ncs: "" },
     });
     expect((cleared.body as { secondary_ncs: string }).secondary_ncs).toBe("");
+  });
+
+  it("synchronizes Packet & Winlink configuration two-way via shared digital-routing.json", async () => {
+    const localTmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "nl_dig_sync_"));
+    cleanups.push(() => fs.rmSync(localTmpDir, { recursive: true, force: true }));
+    const sharedDir = path.join(localTmpDir, "W5CDN", "shared");
+    const rgDir = path.join(sharedDir, "radiograms");
+    fs.mkdirSync(rgDir, { recursive: true });
+
+    const localDb = await NetLoggerDb.open(path.join(localTmpDir, "nl.db"), localTmpDir);
+    cleanups.push(() => localDb.close());
+    const env = { RADIOGRAMS_DIR: rgDir };
+    const r = new ApiRouter(localDb, { env });
+
+    // 1. Saving Packet/Winlink in Net Logger writes W5CDN/shared/digital-routing.json
+    const saveRes = await r.dispatch({
+      method: "PUT",
+      path: "/api/preferences",
+      body: {
+        digital_routing: {
+          packet_enabled: true,
+          winlink_enabled: true,
+          transport: "bpq_telnet",
+          tnc_protocol: "BPQ Telnet",
+          tnc_host: "192.168.1.50",
+          tnc_port: 8010,
+          bpq_user: "W5CDN",
+          bpq_bbs_cmd: "BBS",
+          bpq_nts_msg_type: "ST",
+          bpq_winlink_prefix: "RMS:",
+          bpq_webmail_url: "http://192.168.1.50:8080/WebMail",
+          winlink_to_default: "TXNTS",
+        },
+        bpq_pass: "bpq-secret-1",
+      },
+    });
+    expect(saveRes.status).toBe(200);
+    const sharedPath = path.join(sharedDir, "digital-routing.json");
+    expect(fs.existsSync(sharedPath)).toBe(true);
+    const written = JSON.parse(fs.readFileSync(sharedPath, "utf-8")) as Record<string, unknown>;
+    expect(written.packet_enabled).toBe(true);
+    expect(written.winlink_enabled).toBe(true);
+    expect(written.method).toBe("bpq_telnet");
+    expect(written.bpq_host).toBe("192.168.1.50");
+    expect(written.bpq_port).toBe(8010);
+    expect(written.bpq_user).toBe("W5CDN");
+    expect(written.bpq_pass).toBe("bpq-secret-1");
+    expect(written.bpq_nts_type).toBe("ST");
+    expect(written.default_to).toBe("TXNTS");
+
+    // 2. Updating W5CDN/shared/digital-routing.json from NTS Traffic Manager is immediately read by Net Logger
+    fs.writeFileSync(
+      sharedPath,
+      JSON.stringify({
+        packet_enabled: true,
+        winlink_enabled: false,
+        method: "bpq_telnet",
+        default_to: "W5BBS",
+        bpq_host: "10.0.0.22",
+        bpq_port: 8011,
+        bpq_bbs_cmd: "BBS",
+        bpq_user: "K5NTS",
+        bpq_pass: "nts-secret-2",
+        bpq_nts_type: "SP",
+        bpq_wl_prefix: "RMS:",
+        bpq_webmail_url: "http://10.0.0.22:8080/WebMail",
+        pat_url: "http://127.0.0.1:8080",
+        outbox_dir: "",
+        updated_at: "2099-01-01T00:00:00.000Z",
+      }),
+      "utf-8"
+    );
+
+    const reloaded = (await r.dispatch({ method: "GET", path: "/api/preferences" })).body as {
+      digital_routing: {
+        packet_enabled: boolean;
+        winlink_enabled: boolean;
+        tnc_host: string;
+        tnc_port: number;
+        bpq_user: string;
+        bpq_pass_set: boolean;
+        winlink_to_default: string;
+      };
+    };
+    expect(reloaded.digital_routing.packet_enabled).toBe(true);
+    expect(reloaded.digital_routing.winlink_enabled).toBe(false);
+    expect(reloaded.digital_routing.tnc_host).toBe("10.0.0.22");
+    expect(reloaded.digital_routing.tnc_port).toBe(8011);
+    expect(reloaded.digital_routing.bpq_user).toBe("K5NTS");
+    expect(reloaded.digital_routing.bpq_pass_set).toBe(true);
+    expect(reloaded.digital_routing.winlink_to_default).toBe("W5BBS");
+  });
+
+  it("synchronizes QRZ credentials and invalid/verified status two-way via shared qrz-credentials.json", async () => {
+    const localTmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "nl_qrz_sync_"));
+    cleanups.push(() => fs.rmSync(localTmpDir, { recursive: true, force: true }));
+    const sharedDir = path.join(localTmpDir, "W5CDN", "shared");
+    const rgDir = path.join(sharedDir, "radiograms");
+    fs.mkdirSync(rgDir, { recursive: true });
+
+    const localDb = await NetLoggerDb.open(path.join(localTmpDir, "nl.db"), localTmpDir);
+    cleanups.push(() => localDb.close());
+    const env = { RADIOGRAMS_DIR: rgDir };
+    const r = new ApiRouter(localDb, {
+      env,
+      lookupFetch: (async (input: string | URL | Request) => {
+        const u = String(input);
+        if (u.includes("password=badpass")) {
+          return new Response("<QRZDatabase><Session><Error>Username/password incorrect</Error></Session></QRZDatabase>", { status: 200 });
+        }
+        return new Response("<QRZDatabase><Session><Key>OKKEY</Key></Session></QRZDatabase>", { status: 200 });
+      }) as typeof fetch,
+    });
+
+    await r.dispatch({
+      method: "PUT",
+      path: "/api/preferences",
+      body: { qrz_user: "W5CDN", qrz_pass: "badpass" },
+    });
+    const sharedPath = path.join(sharedDir, "qrz-credentials.json");
+    expect(fs.existsSync(sharedPath)).toBe(true);
+    let sharedJson = JSON.parse(fs.readFileSync(sharedPath, "utf-8")) as Record<string, unknown>;
+    expect(sharedJson.qrz_user).toBe("W5CDN");
+    expect(sharedJson.qrz_pass).toBe("badpass");
+    expect(sharedJson.qrz_status).toBe("unverified");
+
+    // Failed test marks invalid in local and shared qrz-credentials.json
+    const failRes = await r.dispatch({ method: "POST", path: "/api/preferences/test-qrz", body: {} });
+    expect((failRes.body as { ok: boolean; qrz_status: string }).ok).toBe(false);
+    expect((failRes.body as { ok: boolean; qrz_status: string }).qrz_status).toBe("invalid");
+    sharedJson = JSON.parse(fs.readFileSync(sharedPath, "utf-8")) as Record<string, unknown>;
+    expect(sharedJson.qrz_status).toBe("invalid");
+
+    // External update from NTS/RadioPlanner marking verified is immediately read by Net Logger
+    fs.writeFileSync(
+      sharedPath,
+      JSON.stringify({
+        qrz_user: "W5CDN",
+        qrz_pass: "goodpass",
+        qrz_status: "verified",
+        updated_at: "2099-01-01T00:00:00.000Z",
+      }),
+      "utf-8"
+    );
+    const reloaded = (await r.dispatch({ method: "GET", path: "/api/preferences" })).body as {
+      qrz_user: string;
+      qrz_configured: boolean;
+      qrz_status: string;
+      qrz_verified: boolean;
+    };
+    expect(reloaded.qrz_user).toBe("W5CDN");
+    expect(reloaded.qrz_configured).toBe(true);
+    expect(reloaded.qrz_status).toBe("verified");
+    expect(reloaded.qrz_verified).toBe(true);
+  });
+
+  it("returns counts on backup restore, preserves restored shared settings, builds redacted bug reports, and migrates legacy data into W5CDN/data", async () => {
+    const localTmp = fs.mkdtempSync(path.join(os.tmpdir(), "nl_backup_data_"));
+    cleanups.push(() => fs.rmSync(localTmp, { recursive: true, force: true }));
+
+    // 1. Unified W5CDN/data layout + non-destructive legacy migration + env/dev branches
+    const legacyAppDir = path.join(localTmp, "w5cdn-net-logger");
+    const legacySharedDir = path.join(localTmp, "W5CDN", "shared");
+    const legacyRgDir = path.join(legacySharedDir, "radiograms");
+    fs.mkdirSync(legacyAppDir, { recursive: true });
+    fs.mkdirSync(legacyRgDir, { recursive: true });
+    fs.writeFileSync(path.join(legacyAppDir, "net_logger.db"), "LEGACY-SQLITE-BYTES");
+    fs.writeFileSync(path.join(legacySharedDir, "config.txt"), "OPERATOR_CALL=W5CDN\n", "utf-8");
+    fs.writeFileSync(path.join(legacyRgDir, "RG-1.txt"), "TEST RADIOGRAM", "utf-8");
+
+    const paths = resolveNetLoggerDataPaths({ osAppDataDir: localTmp, isPackaged: true, env: {} });
+    expect(paths.dataDir).toBe(path.join(localTmp, "W5CDN", "data"));
+    expect(paths.dbPath).toBe(path.join(localTmp, "W5CDN", "data", "net_logger.db"));
+    expect(paths.sharedDir).toBe(path.join(localTmp, "W5CDN", "data", "shared"));
+    expect(paths.cacheDir).toBe(path.join(localTmp, "W5CDN", "cache", "Net-Logger"));
+    expect(fs.readFileSync(paths.dbPath, "utf-8")).toBe("LEGACY-SQLITE-BYTES");
+    expect(fs.readFileSync(path.join(paths.sharedDir, "config.txt"), "utf-8")).toContain("OPERATOR_CALL=W5CDN");
+    expect(fs.readFileSync(path.join(paths.radiogramsDir, "RG-1.txt"), "utf-8")).toBe("TEST RADIOGRAM");
+    // Original legacy files remain intact (non-destructive migration)
+    expect(fs.existsSync(path.join(legacyAppDir, "net_logger.db"))).toBe(true);
+
+    // Explicit NET_LOGGER_DATA_DIR override branch
+    const overrideDir = path.join(localTmp, "custom-nl-dir");
+    const overridePaths = resolveNetLoggerDataPaths({
+      osAppDataDir: localTmp,
+      isPackaged: true,
+      env: { NET_LOGGER_DATA_DIR: overrideDir },
+    });
+    expect(overridePaths.dataDir).toBe(path.resolve(overrideDir));
+
+    // Unpackaged dev-mode branch (uses cwd)
+    const devPaths = resolveNetLoggerDataPaths({
+      osAppDataDir: localTmp,
+      isPackaged: false,
+      cwd: localTmp,
+      env: {},
+    });
+    expect(devPaths.dataDir).toBe(path.resolve(localTmp));
+
+    // 2. Backup export & restore returns counts and syncs restored QRZ/digital prefs to shared files
+    await router.dispatch({
+      method: "PUT",
+      path: "/api/preferences",
+      body: { operator_call: "W5CDN", qrz_user: "W5CDN", qrz_pass: "restored-secret" },
+    });
+    const exp = await router.dispatch({ method: "GET", path: "/api/backup/export" });
+    expect(exp.status).toBe(200);
+    const zipBytes = Buffer.from(exp.body as number[]);
+    expect(zipBytes.byteLength).toBeGreaterThan(100);
+
+    const rest = await router.dispatch({
+      method: "POST",
+      path: "/api/backup/restore",
+      binaryBody: zipBytes,
+    });
+    expect(rest.status).toBe(200);
+    const restBody = rest.body as {
+      ok: boolean;
+      counts: { nets: number; checkins: number; operators: number; radiograms: number };
+    };
+    expect(restBody.ok).toBe(true);
+    expect(restBody.counts).toBeDefined();
+    expect(typeof restBody.counts.nets).toBe("number");
+    expect(typeof restBody.counts.checkins).toBe("number");
+    expect(typeof restBody.counts.operators).toBe("number");
+    expect(typeof restBody.counts.radiograms).toBe("number");
+
+    // 3. Bug report endpoint reads & redacts diagnostic logs and returns pre-filled GitHub issue URL
+    const logsDir = path.join(tmpDir, "logs");
+    fs.mkdirSync(logsDir, { recursive: true });
+    fs.writeFileSync(path.join(logsDir, "app.log"), "INFO boot\nERROR token=logsecret999 failed\n", "utf-8");
+    const bugRes = await router.dispatch({
+      method: "POST",
+      path: "/api/diagnostics/bug-report",
+      body: {
+        title: "Restore Error",
+        error: "Failed login password=supersecret api_key=abc999 token=tok123",
+        context: "Backup & Restore",
+      },
+    });
+    expect(bugRes.status).toBe(200);
+    const bugBody = bugRes.body as { ok: boolean; repo: string; url: string; markdown: string };
+    expect(bugBody.ok).toBe(true);
+    expect(bugBody.repo).toBe("edenhare/w5cdn-net-logger");
+    expect(bugBody.url).toContain("https://github.com/edenhare/w5cdn-net-logger/issues/new?");
+    expect(bugBody.markdown).not.toContain("supersecret");
+    expect(bugBody.markdown).not.toContain("abc999");
+    expect(bugBody.markdown).not.toContain("tok123");
+    expect(bugBody.markdown).not.toContain("logsecret999");
+    expect(bugBody.markdown).toContain("Recent Diagnostic Log");
+    expect(bugBody.markdown).toContain("[REDACTED]");
   });
 });

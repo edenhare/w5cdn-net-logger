@@ -15,7 +15,7 @@ See also: [**System Architecture & Editable draw.io Diagram (`docs/ARCHITECTURE.
 - **Repeater Preset Interop with [W5CDN RadioPlanner](https://github.com/edenhare/w5cdn-radio-planner)**: **RadioPlanner** can export any repeater channel as a Net Logger preset JSON, and can import Net Logger's `net_type_defaults` JSON into reusable codeplug templates.
 - **4-Group Shared Preferences (`W5CDN/shared/config.txt`)**: Preferences in **Net Logger** are grouped into **Group 1 (`ALL 3 APPS`)**, **Group 2 (`Net Logger Only`)**, **Group 3 (`NTS Traffic Manager • Net Logger Radiograms`)**, and **Group 4 (`ALL 3 APPS — QRZ Credentials`)** so you always know which settings are shared across the suite.
 - **Shared Offline Callsign Cache (`W5CDN/shared/operators-cache.json`)**: Callsigns looked up in any W5CDN app are cached in `W5CDN/shared/operators-cache.json` for immediate offline lookup across all three apps.
-- **Smart Suite App Switcher (`#suiteAppSwitcher`)**: Click **`NTS Traffic ↗`** or **`RadioPlanner ↗`** in the top bar to launch or focus installed sibling apps.
+- **Left-Rail Tool Launcher (`#suiteAppSwitcher`)**: Click **`Planner`** or **`NTS`** in the left rail (just above Help/Prefs) to launch or focus installed sibling apps.
 
 ---
 
@@ -62,7 +62,7 @@ See also: [**System Architecture & Editable draw.io Diagram (`docs/ARCHITECTURE.
 - **Outcome:** Lets you dock **On-Air Scripts**, **ARRL Radiograms**, **NTS History**, and **Operator Roster** on the Left, Right, Top, or Bottom of the main check-in log and customize themes/fonts.
 - **How to Achieve It:**
   - **Dock & Resize Panels:** Press **`Alt+L`** (or click **Panels**) to toggle visibility or move any panel to the **Left**, **Right**, **Top**, or **Bottom** dock, and drag the splitter bars between zones to resize.
-  - **Edit On-Air NCS Scripts:** Press **`Alt+P`** to toggle the **Scripts** reader (which live-substitutes `{{NCS_CALL}}`, `{{NET_NAME}}`, `{{FREQUENCY}}`, `{{UTC_TIME}}`, `{{CHECKIN_COUNT}}`, and `{{TRAFFIC_COUNT}}`), or open **Preferences → On-Air Scripts** to create custom scripts.
+  - **Edit On-Air NCS Scripts:** Press **`Alt+P`** to toggle the **Scripts** reader (which live-substitutes `{{NCS_CALL}}`, `{{NET_NAME}}`, `{{FREQUENCY}}`, `{{UTC_TIME}}`, `{{UTC_DATE}}`, `{{LOCAL_TIME}}`, `{{LOCAL_DATE}}`, `{{LOCAL_TZ}}`, `{{LOCAL_UTC_TIME}}`, `{{CHECKIN_COUNT}}`, and `{{TRAFFIC_COUNT}}`), or open **Preferences → On-Air Scripts** to create custom scripts.
   - **Change Themes & Scroll Preferences:** Press **`Alt+,`** to open the scrollable **Preferences** dialog and pick from **9 cockpit themes** (`Shack Dark`, `Night Red`, `Amber CRT`, `Forest EOC`, `Daylight`, `Paper Warm`, `EOC Light`, `Sky Breeze`, `High Contrast`).
 
 ### How do I export a FEMA ICS-214 Activity Log, ADIF log, or Monthly NTS Net Report?

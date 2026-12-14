@@ -33,6 +33,7 @@ import {
   type UpdateCheckResult,
 } from "w5cdn-suite-core";
 import { APP_TITLE, APP_VERSION } from "../shared/defaults";
+import { resolveNetLoggerDataPaths } from "./dataLayout";
 import { loadConfigFile, NetLoggerDb } from "./db";
 import { ApiRouter } from "./router";
 import { exportBackupZip } from "./services/backup";
@@ -80,33 +81,21 @@ let mainWindow: BrowserWindow | null = null;
 let db: NetLoggerDb | null = null;
 
 /**
- * Resolves data dir.
+ * Resolves unified W5CDN/data paths (separated from Electron's Chromium runtime cache).
  */
-function resolveDataDir(): { dataDir: string; sharedDir: string | null } {
-  if (process.env.NET_LOGGER_DATA_DIR) {
-    return { dataDir: path.resolve(process.env.NET_LOGGER_DATA_DIR), sharedDir: null };
-  }
-  if (app.isPackaged) {
-    const suiteRoot = process.env.W5CDN_SUITE_DIR
-      ? path.resolve(process.env.W5CDN_SUITE_DIR)
-      : path.join(app.getPath("appData"), "W5CDN");
-    const sharedDir = path.join(suiteRoot, "shared");
-    const suiteAppDir = path.join(suiteRoot, "Net-Logger");
-    const legacyDir = path.join(app.getPath("appData"), "w5cdn-net-logger");
-    // Use W5CDN/Net-Logger by default; seamlessly preserve an existing legacy DB if Net-Logger has none yet
-    const dataDir =
-      !fs.existsSync(path.join(suiteAppDir, "net_logger.db")) && fs.existsSync(path.join(legacyDir, "net_logger.db"))
-        ? legacyDir
-        : suiteAppDir;
-    return { dataDir, sharedDir };
-  }
-  return { dataDir: process.cwd(), sharedDir: null };
+function resolveDataPaths() {
+  return resolveNetLoggerDataPaths({
+    osAppDataDir: app.getPath("appData"),
+    isPackaged: app.isPackaged,
+    cwd: process.cwd(),
+    env: process.env,
+  });
 }
 
 if (app.isPackaged && !process.env.NET_LOGGER_DATA_DIR) {
-  const { dataDir } = resolveDataDir();
-  fs.mkdirSync(dataDir, { recursive: true });
-  app.setPath("userData", dataDir);
+  const { cacheDir } = resolveDataPaths();
+  fs.mkdirSync(cacheDir, { recursive: true });
+  app.setPath("userData", cacheDir);
 }
 
 /**
@@ -251,7 +240,8 @@ function registerDesktopIpc(): void {
  */
 async function createWindow(): Promise<void> {
   const isSmoke = process.env.NET_LOGGER_SMOKE_TEST === "1";
-  const { dataDir, sharedDir } = resolveDataDir();
+  const dataPaths = resolveDataPaths();
+  const { dataDir, sharedDir, dbPath, radiogramsDir, outboxDir, legacyRadiogramsDirs } = dataPaths;
   fs.mkdirSync(dataDir, { recursive: true });
 
   process.on("uncaughtException", (err) => {
@@ -276,20 +266,20 @@ async function createWindow(): Promise<void> {
   });
   loadConfigFile(path.join(dataDir, "config.txt"));
   loadConfigFile(path.join(dataDir, ".env"));
-  if (sharedDir) {
-    fs.mkdirSync(path.join(sharedDir, "radiograms"), { recursive: true });
-    fs.mkdirSync(path.join(sharedDir, "outbox"), { recursive: true });
-    loadConfigFile(path.join(sharedDir, "config.txt"));
-    if (!process.env.RADIOGRAMS_DIR && !fs.existsSync(path.join(dataDir, "radiograms"))) {
-      process.env.RADIOGRAMS_DIR = path.join(sharedDir, "radiograms");
-    }
+  fs.mkdirSync(radiogramsDir, { recursive: true });
+  fs.mkdirSync(outboxDir, { recursive: true });
+  loadConfigFile(path.join(sharedDir, "config.txt"));
+  if (!process.env.RADIOGRAMS_DIR) {
+    process.env.RADIOGRAMS_DIR = radiogramsDir;
   }
 
-  const dbPath = process.env.NET_LOGGER_DB
-    ? path.resolve(process.env.NET_LOGGER_DB)
-    : path.join(dataDir, "net_logger.db");
-
   db = await NetLoggerDb.open(dbPath, dataDir);
+  // Migrate stored radiograms_dir if it still points to a pre-W5CDN/data legacy path
+  const storedRgDir = (db.getStoredSettings().radiograms_dir || "").trim();
+  if (storedRgDir && legacyRadiogramsDirs.some((legacy) => path.resolve(storedRgDir).toLowerCase() === path.resolve(legacy).toLowerCase())) {
+    db.setSetting("radiograms_dir", radiogramsDir, new Date().toISOString());
+    db.persist();
+  }
   let lastUpdateCheck: UpdateCheckResult | null = null;
   const repoRoot = path.resolve(__dirname, "..", "..");
   const createPreUpdateBackup = async (): Promise<string | null> => {
@@ -389,6 +379,7 @@ async function createWindow(): Promise<void> {
     minWidth: 1024,
     minHeight: 680,
     show: !isSmoke,
+    autoHideMenuBar: true,
     title: APP_TITLE,
     icon: fs.existsSync(iconPath) ? iconPath : undefined,
     webPreferences: {
@@ -399,6 +390,12 @@ async function createWindow(): Promise<void> {
       spellcheck: true,
     },
   });
+
+  if (process.platform !== "darwin") {
+    Menu.setApplicationMenu(null);
+    mainWindow.removeMenu();
+  }
+  mainWindow.setMenuBarVisibility(false);
 
   if (!isSmoke && winState.isMaximized) {
     mainWindow.maximize();

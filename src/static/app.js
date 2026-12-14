@@ -136,7 +136,7 @@
       }
 
       const state = {
-        config: { operator_call: "W5CDN", qrz_configured: false, version: "0.4.0" },
+        config: { operator_call: "W5CDN", qrz_configured: false, version: "0.5.0" },
         prefs: {
           theme: "shack-dark",
           ui_font: "system",
@@ -151,6 +151,8 @@
           qrz_pass_set: false,
           qrz_source: "none",
           qrz_configured: false,
+          qrz_status: "unverified",
+          qrz_verified: false,
           radiograms_dir: "radiograms",
           nws_county: "",
           nws_state: "",
@@ -443,14 +445,7 @@
         opBadge.classList.toggle("hidden", activeOp === "W5CDN");
         document.title = "W5CDN Net Logger";
 
-        const pill = $("lookupSourcePill");
-        if (state.prefs.qrz_configured) {
-          pill.textContent = "QRZ XML + CALLOOK";
-          pill.classList.add("qrz");
-        } else {
-          pill.textContent = "CALLOOK (SET QRZ)";
-          pill.classList.remove("qrz");
-        }
+        updateLookupSourcePill();
 
         if ($("rgFolderDisplay") && state.prefs.radiograms_dir) {
           $("rgFolderDisplay").textContent = state.prefs.radiograms_dir;
@@ -562,12 +557,60 @@
         return body;
       }
 
+      let lastErrorDialogState = { title: "Error", message: "", context: "" };
+
       /**
-       * Handles toast.
+       * Shows a persistent error dialog requiring acknowledgement, with Copy and GitHub Bug Report actions.
+       */
+      function showErrorDialog(title, message, context = "") {
+        const cleanMsg = String(message ?? "An unexpected error occurred.").trim();
+        lastErrorDialogState = {
+          title: String(title || "Error"),
+          message: cleanMsg,
+          context: String(context || ""),
+        };
+        if ($("errorAlertTitle")) $("errorAlertTitle").textContent = lastErrorDialogState.title;
+        if ($("errorAlertMessage")) $("errorAlertMessage").textContent = cleanMsg;
+        if ($("btnErrorCopy")) $("btnErrorCopy").textContent = "Copy Error";
+        $("errorAlertBackdrop")?.classList.remove("hidden");
+        $("btnErrorDismiss")?.focus();
+      }
+
+      function dismissErrorDialog() {
+        $("errorAlertBackdrop")?.classList.add("hidden");
+      }
+
+      async function openGitHubBugReport(opts = {}) {
+        try {
+          const res = await api("/api/diagnostics/bug-report", {
+            method: "POST",
+            body: JSON.stringify({
+              title: opts.title || "",
+              error: opts.error || "",
+              context: opts.context || "",
+            }),
+          });
+          if (res?.url && isSafeHttpUrl(res.url)) {
+            window.open(res.url, "_blank", "noopener,noreferrer");
+            return res;
+          }
+        } catch {
+          const fallbackUrl = "https://github.com/edenhare/w5cdn-net-logger/issues/new";
+          window.open(fallbackUrl, "_blank", "noopener,noreferrer");
+        }
+        return null;
+      }
+
+      /**
+       * Handles toast. Errors open the persistent error acknowledgement dialog instead of auto-dismissing.
        * @param message — message input parameter.
        * @param type — type input parameter.
        */
       function toast(message, type = "info") {
+        if (type === "error") {
+          showErrorDialog("Error", message);
+          return;
+        }
         const el = document.createElement("div");
         el.className = `toast ${type}`;
         el.textContent = message;
@@ -722,6 +765,18 @@
         const pad = (n) => String(n).padStart(2, "0");
         const utcTime = `${pad(now.getUTCHours())}:${pad(now.getUTCMinutes())}`;
         const utcDate = `${now.getUTCFullYear()}-${pad(now.getUTCMonth() + 1)}-${pad(now.getUTCDate())}`;
+        const localTime = `${pad(now.getHours())}:${pad(now.getMinutes())}`;
+        const localDate = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+        let localTz = "LOCAL";
+        try {
+          const tzPart = new Intl.DateTimeFormat("en-US", { timeZoneName: "short" })
+            .formatToParts(now)
+            .find((p) => p.type === "timeZoneName");
+          if (tzPart && tzPart.value) localTz = tzPart.value;
+        } catch {
+          // fallback to LOCAL
+        }
+        const localUtcTime = `${localTime} ${localTz} / ${utcTime} UTC`;
         const net = state.activeNet;
         const checkins = (net && net.checkins) ? net.checkins : [];
         const tfcCount = checkins.filter((c) => c.has_traffic).length;
@@ -737,6 +792,10 @@
           "{{TONE}}": (net && net.tone_offset) || "[Tone/Offset]",
           "{{UTC_TIME}}": utcTime,
           "{{UTC_DATE}}": utcDate,
+          "{{LOCAL_TIME}}": localTime,
+          "{{LOCAL_DATE}}": localDate,
+          "{{LOCAL_TZ}}": localTz,
+          "{{LOCAL_UTC_TIME}}": localUtcTime,
           "{{CHECKIN_COUNT}}": String(checkins.length),
           "{{TRAFFIC_COUNT}}": String(tfcCount),
           "{{RADIOGRAM_COUNT}}": String((net && net.radiogram_count) || 0),
@@ -1120,10 +1179,52 @@
           btn.classList.toggle("active", btn.dataset.prefTab === tabName);
         });
         $("prefTabAppearance").classList.toggle("hidden", tabName !== "appearance");
-        $("prefTabQrz").classList.toggle("hidden", tabName !== "qrz");
+        $("prefTabOperator").classList.toggle("hidden", tabName !== "operator");
         $("prefTabNetDefaults").classList.toggle("hidden", tabName !== "netdefaults");
+        $("prefTabNts").classList.toggle("hidden", tabName !== "nts");
+        $("prefTabQrz").classList.toggle("hidden", tabName !== "qrz");
+        $("prefTabSkywarn").classList.toggle("hidden", tabName !== "skywarn");
         $("prefTabDigital").classList.toggle("hidden", tabName !== "digital");
         $("prefTabScript").classList.toggle("hidden", tabName !== "script");
+        $("prefTabBackup").classList.toggle("hidden", tabName !== "backup");
+        $("prefTabUpdates").classList.toggle("hidden", tabName !== "updates");
+      }
+
+      /**
+       * Shows the red Configuration Required topbar pill whenever QRZ is unconfigured or invalid.
+       */
+      function updateLookupSourcePill() {
+        const pill = $("lookupSourcePill");
+        if (!pill) return;
+        const needsConfig = !state.prefs.qrz_configured || state.prefs.qrz_status === "invalid";
+        if (needsConfig) {
+          pill.textContent = "Configuration Required";
+          pill.classList.add("config-required");
+          pill.classList.remove("hidden");
+        } else {
+          pill.classList.add("hidden");
+          pill.classList.remove("config-required");
+        }
+      }
+
+      /**
+       * Renders the QRZ verification status pill next to Test QRZ Login.
+       * @param status — "verified", "unverified", or "invalid".
+       */
+      function renderQrzStatusPill(status) {
+        const pill = $("qrzStatusPill");
+        if (!pill) return;
+        pill.classList.remove("verified", "unverified", "failed");
+        if (status === "verified") {
+          pill.textContent = "Verified";
+          pill.classList.add("verified");
+        } else if (status === "invalid" || status === "failed") {
+          pill.textContent = "Invalid";
+          pill.classList.add("failed");
+        } else {
+          pill.textContent = "Unverified";
+          pill.classList.add("unverified");
+        }
       }
 
       /**
@@ -1246,6 +1347,7 @@
           none: "Not configured — callsign lookups will use Callook.info fallback.",
         }[p.qrz_source] || "";
         $("prefQrzSourceInfo").textContent = srcText;
+        renderQrzStatusPill(p.qrz_status || (p.qrz_verified ? "verified" : "unverified"));
         $("qrzTestBanner").classList.add("hidden");
         $("prefNwsCounty").value = p.nws_county || "";
         $("prefNwsState").value = p.nws_state || "";
@@ -1384,6 +1486,7 @@
           } catch (err) {
             banner.className = "qrz-test-banner fail";
             banner.textContent = `Could not save credentials: ${err.message}`;
+            renderQrzStatusPill("invalid");
             return;
           }
         }
@@ -1392,9 +1495,17 @@
           const res = await api("/api/preferences/test-qrz", { method: "POST" });
           banner.className = `qrz-test-banner ${res.ok ? "ok" : "fail"}`;
           banner.textContent = res.message;
+          state.prefs.qrz_verified = Boolean(res.ok);
+          state.prefs.qrz_status = res.ok ? "verified" : "invalid";
+          renderQrzStatusPill(state.prefs.qrz_status);
+          updateLookupSourcePill();
         } catch (err) {
           banner.className = "qrz-test-banner fail";
           banner.textContent = `Test failed: ${err.message}`;
+          state.prefs.qrz_verified = false;
+          state.prefs.qrz_status = "invalid";
+          renderQrzStatusPill("invalid");
+          updateLookupSourcePill();
         }
       }
 
@@ -4399,10 +4510,14 @@
           });
           const data = await resp.json();
           if (!resp.ok) throw new Error(data.detail || `HTTP ${resp.status}`);
-          toast(`Backup restored (${data.counts.nets} nets, ${data.counts.radiograms} radiograms)`, "success");
+          const summary = data.counts
+            ? `Backup restored (${data.counts.nets} nets, ${data.counts.radiograms} radiograms)`
+            : data.message || "Backup restored";
+          toast(summary, "success");
           closeAllModals();
           state.config = await api("/api/config");
-          if (state.config.preferences) applySavedPrefs(state.config.preferences);
+          const freshPrefs = await api("/api/preferences");
+          applySavedPrefs(freshPrefs);
           await loadScripts();
           state.activeNet = null;
           await loadNets();
@@ -4410,7 +4525,7 @@
           if (state.prefs.panel_layout?.ntsHistory?.visible) await loadNtsHistory();
           if (state.prefs.panel_layout?.roster?.visible) await loadRoster("");
         } catch (err) {
-          toast(`Restore failed: ${err.message}`, "error");
+          showErrorDialog("Backup Restore Failed", err.message || String(err), "Preferences -> Backup & Restore");
         }
       }
 
@@ -4727,28 +4842,21 @@
       function renderUpdateStatus(info) {
         const verEl = $("updateVersionPill");
         const topVerEl = $("appVersionPill");
-        const modeEl = $("updateModePill");
         const statusEl = $("updateStatusText");
         const linkEl = $("updateReleaseLink");
         const notesEl = $("updateReleaseNotes");
         const applyBtn = $("btnApplyUpdate");
         const bannerBtn = $("btnUpdateBanner");
-        if (!verEl || !modeEl || !statusEl) return;
+        if (!verEl || !statusEl) return;
 
-        const curVer = info?.current_version || state.config?.version || "0.4.0";
+        const curVer = info?.current_version || state.config?.version || "0.5.0";
         const mode = info?.install_mode || state.config?.install_mode || "source";
-        const modeLabel = {
-          standalone: "STANDALONE",
-          git: "GIT CHECKOUT",
-          source: "SOURCE ARCHIVE",
-        }[mode] || mode.toUpperCase();
 
         verEl.textContent = `v${curVer}`;
         if (topVerEl) {
           topVerEl.textContent = `v${curVer}`;
-          topVerEl.title = `Running W5CDN Net Logger v${curVer} (${modeLabel.toLowerCase()}) — click to check for updates`;
+          topVerEl.title = `Running W5CDN Net Logger v${curVer} — click to check for updates`;
         }
-        modeEl.textContent = modeLabel;
 
         if (!info) {
           statusEl.textContent = "Check GitHub Releases for newer versions. Updates never run automatically during an open net.";
@@ -4791,7 +4899,8 @@
 
         if (bannerBtn) {
           if (info.update_available) {
-            bannerBtn.textContent = `↑ Update v${info.latest_version}`;
+            const verText = String(info.latest_version || "").replace(/^v/i, "");
+            bannerBtn.textContent = verText ? `Update ${verText} is available` : "Update available";
             bannerBtn.classList.remove("hidden");
           } else {
             bannerBtn.classList.add("hidden");
@@ -4815,7 +4924,7 @@
        * Opens updates in preferences asynchronously.
        */
       async function openUpdatesInPreferences() {
-        await openPreferencesModal("qrz");
+        await openPreferencesModal("updates");
         const card = $("updateSectionCard");
         if (card) {
           card.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -5014,7 +5123,7 @@
         $("btnOpenPanels").addEventListener("click", openPanelsModal);
         $("btnRailPanels").addEventListener("click", openPanelsModal);
         $("btnOpenPrefs").addEventListener("click", () => openPreferencesModal("appearance"));
-        $("operatorCallBadge").addEventListener("click", () => openPreferencesModal("qrz"));
+        $("operatorCallBadge").addEventListener("click", () => openPreferencesModal("operator"));
         $("lookupSourcePill").addEventListener("click", () => openPreferencesModal("qrz"));
         $("btnShortcuts").addEventListener("click", () => $("shortcutsBackdrop").classList.remove("hidden"));
 
@@ -5077,7 +5186,7 @@
           $("scriptReaderBody").style.fontSize = `${state.scriptZoomPct}%`;
         });
         $("btnRgChangeFolder").addEventListener("click", () => {
-          openPreferencesModal("qrz");
+          openPreferencesModal("nts");
           setTimeout(() => $("prefRadiogramsDir").focus(), 50);
         });
         $("chkScriptRaw").addEventListener("change", renderScriptReader);
@@ -5142,7 +5251,58 @@
           ta.setSelectionRange(start + tag.length, start + tag.length);
           updateScriptCharCount();
         });
+        $("btnErrorDismiss")?.addEventListener("click", dismissErrorDialog);
+        $("btnErrorCloseTop")?.addEventListener("click", dismissErrorDialog);
+        $("btnErrorCopy")?.addEventListener("click", async () => {
+          try {
+            let textToCopy = lastErrorDialogState.message;
+            try {
+              const rep = await api("/api/diagnostics/bug-report", {
+                method: "POST",
+                body: JSON.stringify({
+                  title: lastErrorDialogState.title,
+                  error: lastErrorDialogState.message,
+                  context: lastErrorDialogState.context,
+                }),
+              });
+              if (rep?.markdown) textToCopy = rep.markdown;
+            } catch {
+              // fall back to raw message
+            }
+            await navigator.clipboard.writeText(textToCopy);
+            $("btnErrorCopy").textContent = "Copied!";
+            setTimeout(() => {
+              if ($("btnErrorCopy")) $("btnErrorCopy").textContent = "Copy Error";
+            }, 1800);
+          } catch {
+            $("btnErrorCopy").textContent = "Copy Failed";
+          }
+        });
+        $("btnErrorReportBug")?.addEventListener("click", () => {
+          void openGitHubBugReport({
+            title: `Bug: ${lastErrorDialogState.message.split(/\r?\n/)[0].slice(0, 72)}`,
+            error: lastErrorDialogState.message,
+            context: lastErrorDialogState.context,
+          });
+        });
+        $("btnHelpReportBug")?.addEventListener("click", () => {
+          void openGitHubBugReport({ context: "Reported from Help dialog" });
+        });
+
         $("btnTestQrz").addEventListener("click", handleTestQrz);
+        const markQrzUnverified = () => renderQrzStatusPill("unverified");
+        $("prefQrzUser").addEventListener("input", markQrzUnverified);
+        $("prefQrzPass").addEventListener("input", markQrzUnverified);
+        $("prefClearQrzPass").addEventListener("change", markQrzUnverified);
+        window.addEventListener("focus", async () => {
+          if (!$("prefsModalBackdrop")?.classList.contains("hidden")) return;
+          try {
+            const freshPrefs = await api("/api/preferences");
+            applySavedPrefs(freshPrefs);
+          } catch {
+            // ignore transient focus refresh errors
+          }
+        });
         $("btnTestDigitalNode").addEventListener("click", handleTestDigitalNode);
         $("prefDigWinlinkEnabled").addEventListener("change", syncDigitalRemoteVisibility);
         $("prefDigPacketEnabled").addEventListener("change", syncDigitalRemoteVisibility);
@@ -5153,7 +5313,7 @@
           const act = btn.dataset.nwsContactAction;
           if (act === "edit") {
             $("nwsReportBackdrop").classList.add("hidden");
-            await openPreferencesModal("qrz");
+            await openPreferencesModal("skywarn");
             $("prefNwsWfoName")?.focus();
           } else if (act === "copy") {
             try {
@@ -6275,8 +6435,24 @@
         });
       }
 
+      const SUITE_RAIL_ORDER = ["RadioPlanner", "NTS"];
+      const SUITE_RAIL_META = {
+        RadioPlanner: {
+          label: "Planner",
+          icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4l-6 2v14l6-2 6 2 6-2V4l-6 2-6-2z"/><path d="M9 4v14M15 6v14"/></svg>',
+        },
+        NTS: {
+          label: "NTS",
+          icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v12H4z"/><path d="M4 7l8 6 8-6"/></svg>',
+        },
+        "Net-Logger": {
+          label: "Logger",
+          icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z"/><path d="M8 9h8M8 13h8M8 17h5"/></svg>',
+        },
+      };
+
       /**
-       * Refreshs suite app switcher asynchronously.
+       * Refreshes the left-rail sibling tools launcher asynchronously.
        */
       async function refreshSuiteAppSwitcher() {
         const switcher = $("suiteAppSwitcher");
@@ -6289,15 +6465,21 @@
             switcher.innerHTML = "";
             return;
           }
+          const orderedApps = [...otherApps].sort((a, b) => {
+            const ia = SUITE_RAIL_ORDER.indexOf(a.id);
+            const ib = SUITE_RAIL_ORDER.indexOf(b.id);
+            return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
+          });
           switcher.classList.remove("hidden");
-          switcher.innerHTML =
-            `<span class="suite-switcher-label">SUITE</span>` +
-            otherApps
-              .map(
-                (app) =>
-                  `<button type="button" class="suite-app-btn" data-suite-launch="${escHtml(app.id)}" title="Launch ${escHtml(app.name)}">${escHtml(app.shortLabel)} ↗</button>`
-              )
-              .join("");
+          switcher.innerHTML = orderedApps
+            .map((app) => {
+              const meta = SUITE_RAIL_META[app.id] || {
+                label: app.shortLabel || app.id,
+                icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 5h5v5M10 14L19 5M19 13v6H5V5h6"/></svg>',
+              };
+              return `<button type="button" class="rail-btn rail-suite-btn" data-suite-launch="${escHtml(app.id)}" title="Launch ${escHtml(app.name)}">${meta.icon}<span class="rail-label">${escHtml(meta.label)}</span><span class="rail-suite-ext" aria-hidden="true">↗</span></button>`;
+            })
+            .join("");
           switcher.querySelectorAll("[data-suite-launch]").forEach((btn) => {
             btn.addEventListener("click", async () => {
               const targetId = btn.dataset.suiteLaunch;
@@ -6319,6 +6501,7 @@
       }
 
       window.refreshSuiteAppSwitcher = refreshSuiteAppSwitcher;
+      window.showErrorDialog = showErrorDialog;
 
       /**
        * Handles boot asynchronously.

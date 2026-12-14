@@ -17,6 +17,7 @@
  * You should have received a copy of the GNU General Public License
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
+import fs from "node:fs";
 import path from "node:path";
 import {
   type SuiteAppId,
@@ -31,6 +32,7 @@ import { cleanSingleLine, utcNowIso } from "../shared/sanitize";
 import { ApiError } from "../shared/types";
 import { NetLoggerDb } from "./db";
 import { exportBackupZip, restoreBackupZip } from "./services/backup";
+import { buildGitHubBugReport } from "./services/bugReport";
 import {
   getRadiogramDigitalInfo,
   pushNetReport,
@@ -65,6 +67,8 @@ import {
   getEffectiveQrzCredentials,
   getOperatorCall,
   getPreferences,
+  getRadiogramsDir,
+  recordQrzVerificationResult,
   updatePreferences,
 } from "./services/preferences";
 import {
@@ -176,8 +180,10 @@ export class ApiRouter {
     this.env = opts?.env || process.env;
     this.updateCheckFn = opts?.updateCheckFn;
     this.updateApplyFn = opts?.updateApplyFn;
-    const projectRoot = path.resolve(__dirname, "..", "..", "..");
-    const sharedDir = path.resolve(db.baseDir, "..", "shared");
+    const distRoot = path.resolve(__dirname, "..", "..");
+    const srcRoot = path.resolve(__dirname, "..", "..", "..");
+    const projectRoot = fs.existsSync(path.join(distRoot, "package.json")) ? distRoot : srcRoot;
+    const sharedDir = path.dirname(getRadiogramsDir(db, this.env));
     this.suiteDiscoveryOpts = {
       currentAppId: "Net-Logger",
       sharedDir,
@@ -266,6 +272,8 @@ export class ApiRouter {
           app_version: APP_VERSION,
           operator_call: getOperatorCall(this.db, this.env),
           qrz_configured: prefs.qrz_configured,
+          qrz_status: prefs.qrz_status,
+          qrz_verified: prefs.qrz_verified,
           qrz_source: prefs.qrz_source,
           radiograms_dir: prefs.radiograms_dir,
           runtime: "electron",
@@ -288,7 +296,13 @@ export class ApiRouter {
         const [effUser, effPass] = getEffectiveQrzCredentials(this.db, this.env);
         const user = String(body.qrz_user || effUser || "").trim();
         const pass = String(body.qrz_pass || effPass || "");
-        return jsonResp(await this.lookup.testQrzCredentials(user, pass));
+        const result = await this.lookup.testQrzCredentials(user, pass);
+        const usingEffective = user === effUser && pass === effPass && Boolean(effUser && effPass);
+        let qrzStatus = result.ok ? "verified" : "invalid";
+        if (usingEffective || (!body.qrz_user && !body.qrz_pass)) {
+          qrzStatus = recordQrzVerificationResult(this.db, result.ok, this.env);
+        }
+        return jsonResp({ ...result, qrz_verified: result.ok, qrz_status: qrzStatus });
       }
       if (method === "POST" && pathname === "/api/preferences/test-digital-node") {
         return jsonResp(await testDigitalNode(this.db, parseJsonBody(req.body)));
@@ -490,7 +504,7 @@ export class ApiRouter {
 
       // Backup & Restore ZIP
       if (method === "GET" && pathname === "/api/backup/export") {
-        const zipBuf = await exportBackupZip(this.db);
+        const zipBuf = await exportBackupZip(this.db, this.env);
         return {
           status: 200,
           contentType: "application/zip",
@@ -507,9 +521,22 @@ export class ApiRouter {
             : req.body instanceof Uint8Array
               ? Buffer.from(req.body)
               : Buffer.alloc(0);
-        const res = await restoreBackupZip(this.db, rawBytes);
+        const res = await restoreBackupZip(this.db, rawBytes, this.env);
         this.lookup.resetQrzSession();
         return jsonResp(res);
+      }
+
+      if (method === "POST" && pathname === "/api/diagnostics/bug-report") {
+        const body = parseJsonBody(req.body);
+        const report = buildGitHubBugReport({
+          appName: APP_TITLE,
+          appVersion: APP_VERSION,
+          title: typeof body.title === "string" ? body.title : undefined,
+          errorMessage: typeof body.error === "string" ? body.error : undefined,
+          context: typeof body.context === "string" ? body.context : undefined,
+          logDirs: [this.db.baseDir],
+        });
+        return jsonResp(report);
       }
 
       // Updates
