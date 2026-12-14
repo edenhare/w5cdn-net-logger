@@ -273,7 +273,7 @@ jobs:
             --repo "${GITHUB_REPOSITORY}" \
             --to "${RELEASE_TAG}" \
             --output dist-artifacts/CHANGELOG.md
-          (cd dist-artifacts && sha256sum *.exe *.AppImage > SHA256SUMS.txt)
+          (cd dist-artifacts && for f in *.exe *.AppImage; do [ -e "$f" ] || continue; nf="${f// /.}"; [ "$f" = "$nf" ] || mv "$f" "$nf"; done && sha256sum *.exe *.AppImage > SHA256SUMS.txt)
           cat dist-artifacts/SHA256SUMS.txt
 
       - name: Create GitHub Release
