@@ -39,6 +39,12 @@ import {
   pushRadiogram,
   testDigitalNode,
 } from "./services/digital";
+import {
+  buildHandoffPackage,
+  importHandoffPackage,
+  previewHandoffImport,
+  pushHandoffDigital,
+} from "./services/handoff";
 import { CallsignLookupService } from "./services/lookup";
 import {
   cloneNet,
@@ -351,6 +357,18 @@ export class ApiRouter {
       if (method === "GET" && pathname === "/api/nets") {
         return jsonResp(listNets(this.db));
       }
+      if (method === "POST" && pathname === "/api/nets/handoff-import/preview") {
+        const body = parseJsonBody(req.body);
+        const raw = body.payload !== undefined ? body.payload : (body.text !== undefined ? body.text : body);
+        return jsonResp(previewHandoffImport(this.db, raw));
+      }
+      if (method === "POST" && pathname === "/api/nets/handoff-import") {
+        const body = parseJsonBody(req.body);
+        const raw = body.payload !== undefined ? body.payload : (body.text !== undefined ? body.text : body);
+        const mode = String(body.mode || "update").toLowerCase() === "new" ? "new" : "update";
+        const result = importHandoffPackage(this.db, raw, mode);
+        return jsonResp(result, result.action === "created" ? 201 : 200);
+      }
       if (method === "POST" && pathname === "/api/nets") {
         const body = parseJsonBody(req.body);
         const created = createNet(this.db, body, this.env);
@@ -369,13 +387,26 @@ export class ApiRouter {
         }
       }
 
-      m = /^\/api\/nets\/(\d+)\/(close|reopen|handoff|clone|checkins|push-report)$/.exec(pathname);
+      m = /^\/api\/nets\/(\d+)\/(close|reopen|handoff|handoff-package|push-handoff|clone|checkins|push-report)$/.exec(pathname);
       if (m && method === "POST") {
         const netId = Number(m[1]);
         const action = m[2];
         if (action === "close") return jsonResp(closeNet(this.db, netId));
         if (action === "reopen") return jsonResp(reopenNet(this.db, netId));
         if (action === "handoff") return jsonResp(handoffNet(this.db, netId, parseJsonBody(req.body), this.env));
+        if (action === "handoff-package") {
+          const body = parseJsonBody(req.body);
+          return jsonResp(
+            buildHandoffPackage(this.db, netId, {
+              rollRound: body.roll_round !== undefined ? Number(body.roll_round) : undefined,
+              rollCalledCalls: Array.isArray(body.roll_called_calls) ? (body.roll_called_calls as string[]) : undefined,
+              env: this.env,
+            })
+          );
+        }
+        if (action === "push-handoff") {
+          return jsonResp(await pushHandoffDigital(this.db, netId, parseJsonBody(req.body), this.env));
+        }
         if (action === "clone") return jsonResp(cloneNet(this.db, netId, parseJsonBody(req.body), this.env), 201);
         if (action === "checkins") return jsonResp(createCheckin(this.db, netId, parseJsonBody(req.body)), 201);
         if (action === "push-report") {

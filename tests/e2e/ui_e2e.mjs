@@ -237,6 +237,45 @@ async function run() {
     await page.click('[data-panel-hide="nets"]');
     await page.waitForSelector("#panelNets", { state: "hidden" });
 
+    // 3d. NCS Handoff with delivery path configured at handoff time -> Share Handoff -> Import Handoff (UUID match choice)
+    await page.click("#btnNcsHandoff");
+    await page.waitForSelector("#ncsHandoffBackdrop:not(.hidden)");
+    await page.fill("#handoffNewNcs", "K5SHF");
+    await page.fill("#handoffNcsName", "Jordan Shift");
+    await page.fill("#handoffNcsQth", "Tyler, TX");
+    await page.selectOption("#handoffDeliveryPath", "winlink");
+    assert.equal(await page.isVisible("#handoffDeliveryDestWrap"), true, "Selecting Winlink path should show Relief NCS destination input");
+    assert.equal(await page.inputValue("#handoffDeliveryDest"), "K5SHF@winlink.org", "Winlink destination should auto-suggest relief callsign");
+    await page.selectOption("#handoffDeliveryPath", "copy");
+    await page.click('#ncsHandoffForm button[type="submit"]');
+    await page.waitForSelector("#ncsHandoffBackdrop", { state: "hidden" });
+    await page.waitForSelector("#shareHandoffBackdrop:not(.hidden)");
+    const combinedHandoffText = await page.inputValue("#shareHandoffText");
+    assert.ok(combinedHandoffText.includes("NCS HANDOFF BRIEFING"), "Share Handoff modal should include human-readable briefing");
+    assert.ok(combinedHandoffText.includes("-----BEGIN W5CDN NET HANDOFF v1-----"), "Share Handoff modal should include compressed transfer block");
+    // Unchecking Include Block switches cleanly to plain-text briefing only
+    await page.uncheck("#shareHandoffIncludeBlock");
+    const briefingOnlyText = await page.inputValue("#shareHandoffText");
+    assert.ok(!briefingOnlyText.includes("-----BEGIN W5CDN NET HANDOFF v1-----"), "Unchecking import block should produce briefing-only text");
+    await page.check("#shareHandoffIncludeBlock");
+    await page.click('[data-close-modal="shareHandoffBackdrop"]');
+    await page.waitForSelector("#shareHandoffBackdrop", { state: "hidden" });
+
+    // Open Import Handoff from Net Sessions panel, paste message, validate UUID match, and import as new copy + update in place
+    await page.click("#btnToggleSidebar");
+    await page.waitForSelector("#panelNets:not(.hidden)");
+    await page.click("#btnSidebarImportHandoff");
+    await page.waitForSelector("#importHandoffBackdrop:not(.hidden)");
+    await page.fill("#importHandoffInput", combinedHandoffText);
+    await page.click("#btnPreviewHandoff");
+    await page.waitForSelector("#importHandoffPreview:not(.hidden)");
+    assert.equal(await page.isVisible("#importHandoffMatchBox"), true, "Previewing same-UUID handoff should prompt Update vs New Copy");
+    assert.equal(await page.isChecked("#importModeUpdate"), true, "Update existing net should be selected by default on UUID match");
+    await page.click("#btnConfirmImportHandoff");
+    await page.waitForSelector("#importHandoffBackdrop", { state: "hidden" });
+    await page.click('[data-panel-hide="nets"]');
+    await page.waitForSelector("#panelNets", { state: "hidden" });
+
     // 4. Open-Net Warning modal when attempting to start another net while one is open (NET-06)
     await page.click("#btnNewNet");
     await page.waitForSelector("#openNetWarnBackdrop:not(.hidden)");

@@ -151,6 +151,7 @@
                   <span class="mono" style="font-size:0.8em; color:var(--text-muted);" id="netCountLabel">0</span>
                 </div>
                 <div style="display:flex; align-items:center; gap:5px;">
+                  <button type="button" class="btn btn-xs" id="btnSidebarImportHandoff" title="Import an NCS Handoff package (.w5net.json or pasted text)">Import</button>
                   <button class="btn btn-primary btn-xs" id="btnSidebarNewNet" title="Start New Net (Alt+N)">+ New</button>
                   <div class="dock-mini-group" title="Move Net Sessions panel">
                     <button type="button" class="dock-mini-btn active" data-panel-dock="nets:left" title="Left">◧</button>
@@ -186,6 +187,9 @@
               <button class="btn btn-success" data-quick-preset="NTS">+ NTS Traffic Net</button>
               <button class="btn" data-quick-preset="HF">+ HF 40m SSB Net</button>
             </div>
+            <div style="margin-top:4px;">
+              <button type="button" class="btn btn-sm" id="btnEmptyImportHandoff" title="Receive a net handoff from another NCS via file or pasted briefing block">Import NCS Handoff...</button>
+            </div>
           </section>
 
           <!-- Active Net Workspace -->
@@ -207,6 +211,7 @@
                     Radiograms (<span id="netRgCount">0</span>)
                   </button>
                   <button class="btn btn-sm" id="btnNcsHandoff" title="Transfer Net Control Station (NCS) to a relief operator">Handoff</button>
+                  <button class="btn btn-sm" id="btnShareHandoff" title="Send or export net handoff data to a relief NCS (file, copy, email, Winlink, Packet)">Share Handoff</button>
                   <button class="btn btn-sm" id="btnCloneNet" title="Start a new session copying this net's frequency, mode, and settings">Start Next</button>
                   <button class="btn btn-sm" id="btnEditNet">Edit Net</button>
                   <button class="btn btn-amber btn-sm" id="btnCloseReopenNet">Close Net</button>
@@ -1830,12 +1835,152 @@
             <label for="handoffNotes">Handoff Notes (optional)</label>
             <input type="text" id="handoffNotes" class="input" placeholder="e.g. Shift relief at 1800Z, 2 pending radiograms" />
           </div>
+          <div style="display:flex; flex-direction:column; gap:8px; padding:10px 12px; border:1px solid var(--border-strong); border-radius:var(--radius-sm); background:var(--bg-input);">
+            <div class="field">
+              <label for="handoffDeliveryPath">Send Net Data to Relief NCS</label>
+              <select id="handoffDeliveryPath" class="select">
+                <option value="none">None — Local handoff only (same computer)</option>
+                <option value="file">Save Handoff File (.w5net.json) — USB / LAN / Attachment</option>
+                <option value="copy">Copy Briefing + Import Block — Chat / Email / Winlink</option>
+                <option value="copy_briefing">Copy Briefing Only — Paper / Other Logger</option>
+                <option value="email">Email to Relief NCS (Briefing + Import Block)</option>
+                <option value="winlink">Push via Winlink (Briefing + Import Block)</option>
+                <option value="packet">Push via Packet BBS (Briefing + Import Block)</option>
+              </select>
+            </div>
+            <div class="field hidden" id="handoffDeliveryDestWrap">
+              <label for="handoffDeliveryDest" id="handoffDeliveryDestLabel">Relief NCS Destination</label>
+              <input type="text" id="handoffDeliveryDest" class="input mono" placeholder="Enter destination for relief NCS" />
+            </div>
+            <div id="handoffDeliveryHint" style="font-size:0.8em; color:var(--text-secondary);">
+              Choose how to send the check-in log, radiograms, and roll-call progress to the relief NCS.
+            </div>
+          </div>
         </div>
         <div class="modal-footer">
           <button type="button" class="btn" data-close-modal="ncsHandoffBackdrop">Cancel</button>
           <button type="submit" class="btn btn-primary">Confirm Handoff</button>
         </div>
       </form>
+    </div>
+  </div>
+
+  <!-- Modal: Share / Send Net Handoff Package to Relief NCS -->
+  <div class="modal-backdrop hidden" id="shareHandoffBackdrop">
+    <div class="modal modal-lg" role="dialog" aria-modal="true" aria-labelledby="shareHandoffTitle">
+      <div class="modal-header">
+        <h2 id="shareHandoffTitle">Share Net Handoff with Relief NCS</h2>
+        <button type="button" class="btn btn-ghost btn-sm" data-close-modal="shareHandoffBackdrop">✕</button>
+      </div>
+      <div class="modal-body">
+        <div id="shareHandoffMeta" class="nts-history-totals" style="justify-content:space-between; flex-wrap:wrap; gap:8px;"></div>
+
+        <div class="form-grid-2">
+          <div class="field">
+            <label for="shareHandoffPath">Delivery Path</label>
+            <select id="shareHandoffPath" class="select">
+              <option value="file">Save Handoff File (.w5net.json) — USB / LAN / Attachment</option>
+              <option value="copy">Copy to Clipboard — Chat / Email / Winlink Express</option>
+              <option value="email">Email Draft (mailto:) — Relief NCS Email</option>
+              <option value="winlink">Push via Winlink — Direct RF / Telnet / Outbox</option>
+              <option value="packet">Push via Packet BBS — Direct RF / LinBPQ / Outbox</option>
+            </select>
+          </div>
+          <div class="field hidden" id="shareHandoffDestWrap">
+            <label for="shareHandoffDest" id="shareHandoffDestLabel">Relief NCS Destination</label>
+            <input type="text" id="shareHandoffDest" class="input mono" placeholder="e.g. K5REL@winlink.org" />
+          </div>
+        </div>
+
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
+          <label style="display:flex; align-items:center; gap:8px; cursor:pointer; font-size:0.86em; color:var(--text-primary);">
+            <input type="checkbox" id="shareHandoffIncludeBlock" checked style="accent-color:var(--accent-blue); width:16px; height:16px;" />
+            Include compact W5CDN Net Logger import block (uncheck for plain-text briefing only)
+          </label>
+          <span class="pill mono" id="shareHandoffSizeBadge">0.0 KB</span>
+        </div>
+
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
+          <div id="shareHandoffDestHint" style="font-size:0.82em; color:var(--text-secondary);"></div>
+          <button type="button" class="btn btn-ghost btn-xs hidden" id="btnShareHandoffPrefs">Configure Packet / Winlink</button>
+        </div>
+
+        <div id="shareHandoffBanner" class="qrz-test-banner hidden"></div>
+
+        <div class="field">
+          <label for="shareHandoffText">Handoff Briefing &amp; Transfer Payload (Editable Before Sending)</label>
+          <textarea
+            id="shareHandoffText"
+            class="textarea mono"
+            rows="12"
+            style="line-height:1.42; font-size:0.83em; white-space:pre; overflow:auto;"
+          ></textarea>
+        </div>
+      </div>
+      <div class="modal-footer" style="justify-content:space-between; flex-wrap:wrap; gap:8px;">
+        <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+          <button type="button" class="btn btn-primary btn-sm" id="btnShareHandoffSend">Save .w5net.json File</button>
+          <button type="button" class="btn btn-sm" id="btnShareHandoffCopyQuick">Copy Text</button>
+          <button type="button" class="btn btn-sm" id="btnShareHandoffSaveQuick">Save .w5net.json</button>
+        </div>
+        <button type="button" class="btn" data-close-modal="shareHandoffBackdrop">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Import Net Handoff Package (Relief NCS) -->
+  <div class="modal-backdrop hidden" id="importHandoffBackdrop">
+    <div class="modal modal-lg" role="dialog" aria-modal="true" aria-labelledby="importHandoffTitle">
+      <div class="modal-header">
+        <h2 id="importHandoffTitle">Import Net Handoff</h2>
+        <button type="button" class="btn btn-ghost btn-sm" data-close-modal="importHandoffBackdrop">✕</button>
+      </div>
+      <div class="modal-body">
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
+          <div style="font-size:0.86em; color:var(--text-secondary);">
+            Load a <code>.w5net.json</code> handoff file or paste any message containing a <code>BEGIN W5CDN NET HANDOFF</code> block (Winlink, Packet BBS, email, or chat).
+          </div>
+          <div style="display:flex; gap:6px; flex-shrink:0;">
+            <button type="button" class="btn btn-sm" id="btnImportHandoffFile">Choose File...</button>
+            <input type="file" id="importHandoffFile" accept=".json,.w5net,.txt,application/json,text/plain" class="hidden" />
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="importHandoffInput">
+            <span>Handoff File Contents or Pasted Message</span>
+            <button type="button" class="btn btn-xs" id="btnPreviewHandoff">Validate &amp; Preview</button>
+          </label>
+          <textarea
+            id="importHandoffInput"
+            class="textarea mono"
+            rows="7"
+            placeholder="Paste a W5CDN Net Handoff message/block (or JSON) here, or click Choose File..."
+          ></textarea>
+        </div>
+
+        <div id="importHandoffBanner" class="qrz-test-banner hidden"></div>
+
+        <div id="importHandoffPreview" class="hidden" style="display:flex; flex-direction:column; gap:10px;">
+          <div id="importHandoffSummary" class="nts-history-totals" style="flex-direction:column; align-items:flex-start; gap:4px;"></div>
+
+          <div id="importHandoffMatchBox" class="hidden" style="display:flex; flex-direction:column; gap:8px; padding:10px 12px; border:1px solid var(--accent-amber); border-radius:var(--radius-sm); background:var(--accent-amber-bg);">
+            <div id="importHandoffMatchText" style="font-size:0.86em; font-weight:700; color:var(--accent-amber-text);"></div>
+            <label style="display:flex; align-items:center; gap:8px; cursor:pointer; font-size:0.88em; color:var(--text-primary);">
+              <input type="radio" name="importHandoffMode" id="importModeUpdate" value="update" checked style="accent-color:var(--accent-blue);" />
+              <strong>Update existing net in place</strong> — merge new check-ins, comments, radiograms, and roll-call progress (recommended for shift hand-back)
+            </label>
+            <label style="display:flex; align-items:center; gap:8px; cursor:pointer; font-size:0.88em; color:var(--text-primary);">
+              <input type="radio" name="importHandoffMode" id="importModeNew" value="new" style="accent-color:var(--accent-blue);" />
+              <strong>Import as a separate new net copy</strong> — keep existing local net unchanged
+            </label>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn" data-close-modal="importHandoffBackdrop">Cancel</button>
+        <button type="button" class="btn btn-primary" id="btnConfirmImportHandoff" disabled>Import Net</button>
+      </div>
     </div>
   </div>
 

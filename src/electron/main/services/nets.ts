@@ -17,6 +17,7 @@
  * You should have received a copy of the GNU General Public License
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
+import crypto from "node:crypto";
 import path from "node:path";
 import { readSharedOperatorCache } from "w5cdn-suite-core";
 import { VALID_CHECKIN_STATUSES } from "../../shared/defaults";
@@ -413,15 +414,17 @@ export function createNet(
   if (secondary_ncs === ncs_call) secondary_ncs = "";
   const notes = String(payload.notes ?? "").replace(/\x00/g, "").trim().slice(0, 4000);
   const now = utcNowIso();
+  const net_uuid = crypto.randomUUID();
   const ncsProfile = resolveNcsProfile(db, ncs_call, payload, { env });
 
   db.run(
     `INSERT INTO nets (
-       name, net_type, frequency, band, mode, tone_offset,
+       net_uuid, name, net_type, frequency, band, mode, tone_offset,
        ncs_call, ncs_name, ncs_qth, ncs_grid, ncs_county, ncs_state,
        secondary_ncs, started_at, ended_at, notes
-     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)`,
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)`,
     [
+      net_uuid,
       name,
       net_type,
       frequency,
