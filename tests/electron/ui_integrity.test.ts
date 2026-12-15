@@ -100,6 +100,10 @@ describe("Static UI integrity, theme hygiene, and JS safety", () => {
       "netFormNcsGrid",
       "panelNets",
       "editLookupStatus",
+      "btnAddNetType",
+      "btnResetNetTypes",
+      "emptyPresetsRow",
+      "netPresetRow",
     ]) {
       expect(html).toContain(`id="${id}"`);
     }

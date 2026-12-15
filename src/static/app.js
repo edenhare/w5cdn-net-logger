@@ -467,6 +467,8 @@
         }
 
         scheduleRadiogramAutoSync();
+        renderNetTypeSelect();
+        renderNetPresets();
         renderScriptReader();
       }
 
@@ -676,8 +678,8 @@
         const t = (netType || "").toLowerCase();
         if (t.includes("ares") || t.includes("races")) return "ares";
         if (t.includes("skywarn")) return "skywarn";
-        if (t === "nts" || t.includes("nts ")) return "nts";
-        if (t === "hf" || t.includes("hf ")) return "hf";
+        if (t === "nts" || /\bnts\b/.test(t)) return "nts";
+        if (t === "hf" || /\bhf\b/.test(t)) return "hf";
         return "";
       }
 
@@ -981,8 +983,72 @@
       // -----------------------------------------------------------------------
       // Preferences Modal
       // -----------------------------------------------------------------------
-      const NET_TYPE_ORDER = ["Club VHF/UHF", "ARES", "Skywarn", "NTS", "HF", "RACES", "Other"];
+      const DEFAULT_NET_TYPE_DEFAULTS_CLIENT = {
+        "Club VHF/UHF": { name: "Weekly 2m Club Net", frequency: "146.880", band: "2m", mode: "FM", tone_offset: "PL 110.9 Hz, -0.600" },
+        ARES: { name: "County ARES Net", frequency: "147.000", band: "2m", mode: "FM", tone_offset: "PL 100.0 Hz, +0.600" },
+        Skywarn: { name: "Skywarn Severe Weather Net", frequency: "146.940", band: "2m", mode: "FM", tone_offset: "PL 110.9 Hz, -0.600" },
+        NTS: { name: "Section NTS Traffic Net", frequency: "3.970", band: "80m", mode: "LSB", tone_offset: "Simplex" },
+        HF: { name: "40m Regional HF Net", frequency: "7.255", band: "40m", mode: "LSB", tone_offset: "Simplex" },
+        RACES: { name: "County RACES Net", frequency: "147.000", band: "2m", mode: "FM", tone_offset: "PL 100.0 Hz, +0.600" },
+        Other: { name: "", frequency: "", band: "", mode: "FM", tone_offset: "" },
+      };
+      const BUILTIN_PRESET_KEY_BY_TYPE = {
+        "Club VHF/UHF": "club2m",
+        ARES: "ares",
+        RACES: "races",
+        Skywarn: "skywarn",
+        NTS: "nts",
+        HF: "hf40",
+      };
       const NET_MODE_OPTIONS = ["FM", "LSB", "USB", "SSB", "DMR", "C4FM", "D-STAR", "CW", "AM", "JS8", "FT8"];
+
+      /**
+       * Returns the active configured net types map (falling back to built-in defaults).
+       */
+      function getConfiguredNetTypeDefaults() {
+        const saved = state.prefs && state.prefs.net_type_defaults;
+        if (saved && typeof saved === "object" && Object.keys(saved).length > 0) {
+          return saved;
+        }
+        return DEFAULT_NET_TYPE_DEFAULTS_CLIENT;
+      }
+
+      /**
+       * Builds one editable table row for the Net Types & Defaults preferences editor.
+       */
+      function buildNetTypeEditorRowHtml(netType = "", entry = {}) {
+        const d = (entry && typeof entry === "object") ? entry : {};
+        const curMode = (d.mode || "FM").toUpperCase();
+        const modeList = NET_MODE_OPTIONS.includes(curMode) ? NET_MODE_OPTIONS : [...NET_MODE_OPTIONS, curMode];
+        const modeOpts = modeList.map(
+          (m) => `<option value="${escHtml(m)}"${curMode === m ? " selected" : ""}>${escHtml(m)}</option>`
+        ).join("");
+        return `
+          <tr data-nt-row="${escHtml(netType)}">
+            <td style="padding:5px 5px; border-bottom:1px solid var(--border);">
+              <input type="text" class="input" data-nt-field="type" maxlength="60" value="${escHtml(netType)}" placeholder="e.g. ARES Net" aria-label="Net type name" style="padding:4px 7px; min-width:118px; font-weight:700;" />
+            </td>
+            <td style="padding:5px 5px; border-bottom:1px solid var(--border);">
+              <input type="text" class="input" data-nt-field="name" maxlength="160" value="${escHtml(d.name || "")}" placeholder="Default net name" aria-label="Default net name" style="padding:4px 7px; min-width:140px;" />
+            </td>
+            <td style="padding:5px 5px; border-bottom:1px solid var(--border);">
+              <input type="text" class="input mono" data-nt-field="frequency" maxlength="60" value="${escHtml(d.frequency || "")}" placeholder="146.880" aria-label="Default frequency" style="padding:4px 7px; width:92px;" />
+            </td>
+            <td style="padding:5px 5px; border-bottom:1px solid var(--border);">
+              <input type="text" class="input mono" data-nt-field="band" maxlength="20" value="${escHtml(d.band || "")}" placeholder="2m" aria-label="Default band" style="padding:4px 7px; width:58px;" />
+            </td>
+            <td style="padding:5px 5px; border-bottom:1px solid var(--border);">
+              <select class="select" data-nt-field="mode" aria-label="Default mode" style="padding:4px 6px; width:82px;">${modeOpts}</select>
+            </td>
+            <td style="padding:5px 5px; border-bottom:1px solid var(--border);">
+              <input type="text" class="input" data-nt-field="tone_offset" maxlength="60" value="${escHtml(d.tone_offset || "")}" placeholder="PL 110.9 Hz, -0.600" aria-label="Default tone or offset" style="padding:4px 7px; min-width:130px;" />
+            </td>
+            <td style="padding:5px 4px; text-align:center; border-bottom:1px solid var(--border);">
+              <button type="button" class="btn btn-ghost btn-xs" data-nt-remove="1" title="Remove net type" style="color:var(--accent-rose-text);">✕</button>
+            </td>
+          </tr>
+        `;
+      }
 
       /**
        * Renders net type defaults editor.
@@ -991,49 +1057,133 @@
       function renderNetTypeDefaultsEditor(defs) {
         const tbody = $("prefNetDefaultsBody");
         if (!tbody) return;
-        const map = (defs && typeof defs === "object") ? defs : {};
-        tbody.innerHTML = NET_TYPE_ORDER.map((nt) => {
-          const d = map[nt] || {};
-          const modeOpts = NET_MODE_OPTIONS.map(
-            (m) => `<option value="${m}"${(d.mode || "FM") === m ? " selected" : ""}>${m}</option>`
-          ).join("");
-          return `
-            <tr data-nt-row="${escHtml(nt)}">
-              <td style="padding:6px 8px; font-weight:700; white-space:nowrap; border-bottom:1px solid var(--border);">${escHtml(nt)}</td>
-              <td style="padding:5px 6px; border-bottom:1px solid var(--border);">
-                <input type="text" class="input mono" data-nt-field="frequency" value="${escHtml(d.frequency || "")}" placeholder="146.880" style="padding:4px 7px; min-width:96px;" />
-              </td>
-              <td style="padding:5px 6px; border-bottom:1px solid var(--border);">
-                <input type="text" class="input mono" data-nt-field="band" value="${escHtml(d.band || "")}" placeholder="2m" style="padding:4px 7px; width:66px;" />
-              </td>
-              <td style="padding:5px 6px; border-bottom:1px solid var(--border);">
-                <select class="select" data-nt-field="mode" style="padding:4px 6px; width:88px;">${modeOpts}</select>
-              </td>
-              <td style="padding:5px 6px; border-bottom:1px solid var(--border);">
-                <input type="text" class="input" data-nt-field="tone_offset" value="${escHtml(d.tone_offset || "")}" placeholder="PL 110.9 Hz, -0.600" style="padding:4px 7px; min-width:150px;" />
-              </td>
-            </tr>
-          `;
-        }).join("");
+        const map = (defs && typeof defs === "object" && Object.keys(defs).length > 0)
+          ? defs
+          : DEFAULT_NET_TYPE_DEFAULTS_CLIENT;
+        tbody.innerHTML = Object.entries(map)
+          .map(([nt, d]) => buildNetTypeEditorRowHtml(nt, d))
+          .join("");
       }
 
       /**
-       * Handles collect net type defaults from editor.
+       * Appends a new blank net type row to the Preferences editor and optionally focuses it.
+       */
+      function appendNetTypeEditorRow(netType = "", entry = {}, focusInput = false) {
+        const tbody = $("prefNetDefaultsBody");
+        if (!tbody) return;
+        tbody.insertAdjacentHTML("beforeend", buildNetTypeEditorRowHtml(netType, entry));
+        if (focusInput) {
+          const rows = tbody.querySelectorAll("tr[data-nt-row]");
+          const lastInput = rows[rows.length - 1]?.querySelector('[data-nt-field="type"]');
+          if (lastInput) {
+            lastInput.focus();
+            lastInput.select();
+          }
+        }
+      }
+
+      /**
+       * Collects and validates net types & defaults from the Preferences editor table.
        */
       function collectNetTypeDefaultsFromEditor() {
         const out = {};
-        document.querySelectorAll("#prefNetDefaultsBody tr[data-nt-row]").forEach((tr) => {
-          const nt = tr.dataset.ntRow;
-          const prev = (state.prefs.net_type_defaults && state.prefs.net_type_defaults[nt]) || {};
-          out[nt] = {
-            name: prev.name || "",
-            frequency: tr.querySelector('[data-nt-field="frequency"]')?.value.trim() || "",
-            band: tr.querySelector('[data-nt-field="band"]')?.value.trim() || "",
-            mode: tr.querySelector('[data-nt-field="mode"]')?.value || "FM",
-            tone_offset: tr.querySelector('[data-nt-field="tone_offset"]')?.value.trim() || "",
+        const seenLower = new Set();
+        const rows = document.querySelectorAll("#prefNetDefaultsBody tr[data-nt-row]");
+        for (const tr of rows) {
+          const typeInput = tr.querySelector('[data-nt-field="type"]');
+          const nt = (typeInput?.value || "").trim().replace(/\s+/g, " ").slice(0, 60);
+          const name = tr.querySelector('[data-nt-field="name"]')?.value.trim() || "";
+          const frequency = tr.querySelector('[data-nt-field="frequency"]')?.value.trim() || "";
+          const band = tr.querySelector('[data-nt-field="band"]')?.value.trim() || "";
+          const mode = tr.querySelector('[data-nt-field="mode"]')?.value || "FM";
+          const tone_offset = tr.querySelector('[data-nt-field="tone_offset"]')?.value.trim() || "";
+          if (!nt) {
+            if (!name && !frequency && !band && !tone_offset) continue;
+            return {
+              ok: false,
+              error: "Please enter a Net Type name for every configured row.",
+              focusEl: typeInput,
+            };
+          }
+          const lower = nt.toLowerCase();
+          if (seenLower.has(lower)) {
+            return {
+              ok: false,
+              error: `Duplicate net type "${nt}". Each net type must have a unique name.`,
+              focusEl: typeInput,
+            };
+          }
+          seenLower.add(lower);
+          out[nt] = { name, frequency, band, mode, tone_offset };
+        }
+        if (Object.keys(out).length === 0) {
+          return {
+            ok: false,
+            error: "At least one net type is required.",
+            focusEl: $("btnAddNetType"),
           };
+        }
+        return { ok: true, defaults: out };
+      }
+
+      /**
+       * Populates the Create / Edit Net modal's Net Type dropdown from configured preferences.
+       */
+      function renderNetTypeSelect(selectedValue = null) {
+        const sel = $("netFormType");
+        if (!sel) return;
+        const map = getConfiguredNetTypeDefaults();
+        const keys = Object.keys(map);
+        const target = selectedValue !== null ? selectedValue : sel.value;
+        const optionKeys = target && !keys.includes(target) ? [...keys, target] : keys;
+        sel.innerHTML = optionKeys
+          .map((nt) => `<option value="${escHtml(nt)}">${escHtml(nt)}</option>`)
+          .join("");
+        if (target && optionKeys.includes(target)) {
+          sel.value = target;
+        } else if (optionKeys.length) {
+          sel.value = optionKeys[0];
+        }
+      }
+
+      /**
+       * Renders quick-start preset buttons on the Empty Workspace and Create Net modal from Preferences.
+       */
+      function renderNetPresets() {
+        const map = getConfiguredNetTypeDefaults();
+        const entries = Object.entries(map).filter(([nt, d]) => {
+          if (nt.toLowerCase() === "other" && !d?.name && !d?.frequency) return false;
+          return true;
         });
-        return out;
+        const colorFor = (nt, idx, isEmpty) => {
+          const cls = netTypeClass(nt);
+          if (cls === "ares") return "btn-amber";
+          if (cls === "skywarn") return "btn-danger";
+          if (cls === "nts") return "btn-success";
+          return isEmpty && idx === 0 ? "btn-primary" : "";
+        };
+
+        const emptyRow = $("emptyPresetsRow");
+        if (emptyRow) {
+          emptyRow.innerHTML = entries
+            .map(([nt], idx) => {
+              const cls = colorFor(nt, idx, true);
+              return `<button type="button" class="btn${cls ? ` ${cls}` : ""}" data-quick-preset="${escHtml(nt)}">+ ${escHtml(nt)}</button>`;
+            })
+            .join("");
+        }
+
+        const modalRow = $("netPresetRow");
+        if (modalRow) {
+          modalRow.innerHTML = entries
+            .map(([nt], idx) => {
+              const cls = colorFor(nt, idx, false);
+              const legacyKey = BUILTIN_PRESET_KEY_BY_TYPE[nt];
+              const legacyAttr = legacyKey ? ` data-preset="${escHtml(legacyKey)}"` : "";
+              return `<button type="button" class="btn btn-xs${cls ? ` ${cls}` : ""}" data-net-type-preset="${escHtml(nt)}"${legacyAttr}>${escHtml(nt)}</button>`;
+            })
+            .join("");
+        }
       }
 
       /**
@@ -1419,6 +1569,13 @@
        */
       async function handlePreferencesSubmit(e) {
         e.preventDefault();
+        const collectedNetTypes = collectNetTypeDefaultsFromEditor();
+        if (!collectedNetTypes.ok) {
+          setPrefTab("netdefaults");
+          if (collectedNetTypes.focusEl) collectedNetTypes.focusEl.focus();
+          toast(collectedNetTypes.error, "error");
+          return;
+        }
         const payload = {
           theme: state.draftTheme,
           ui_font: $("prefUiFont").value,
@@ -1443,7 +1600,7 @@
           nws_county: $("prefNwsCounty").value.trim(),
           nws_state: $("prefNwsState").value.trim().toUpperCase(),
           nws_contact: collectNwsContactFromEditor(),
-          net_type_defaults: collectNetTypeDefaultsFromEditor(),
+          net_type_defaults: collectedNetTypes.defaults,
           digital_routing: collectDigitalRoutingFromEditor(),
           clear_bpq_pass: $("prefDigClearBpqPass").checked,
           radiograms_dir: $("prefRadiogramsDir").value.trim(),
@@ -2510,15 +2667,15 @@
        * @param netType — net type input parameter.
        */
       function getNetTypeDefault(netType) {
-        const saved = state.prefs.net_type_defaults && state.prefs.net_type_defaults[netType];
-        if (saved && typeof saved === "object") return saved;
+        const map = getConfiguredNetTypeDefaults();
+        if (map[netType] && typeof map[netType] === "object") return map[netType];
         const fallbackMap = {
           "Club VHF/UHF": PRESETS.club2m,
           "ARES": PRESETS.ares,
           "Skywarn": PRESETS.skywarn,
           "NTS": PRESETS.nts,
           "HF": PRESETS.hf40,
-          "RACES": PRESETS.ares,
+          "RACES": PRESETS.races,
           "Other": { name: "", frequency: "", band: "", mode: "FM", tone_offset: "" },
         };
         return fallbackMap[netType] || { name: "", frequency: "", band: "", mode: "FM", tone_offset: "" };
@@ -2531,7 +2688,15 @@
        */
       function applyNetTypeDefaults(netType, overwriteName = false) {
         const d = getNetTypeDefault(netType);
-        if (overwriteName && d.name) $("netFormName").value = d.name;
+        const curName = $("netFormName").value.trim();
+        const isDefaultName = !curName || Object.entries(getConfiguredNetTypeDefaults()).some(
+          ([k, v]) => curName === (v?.name || "").trim() || curName === k
+        );
+        if (overwriteName && (d.name || netType)) {
+          $("netFormName").value = d.name || netType;
+        } else if (isDefaultName && d.name) {
+          $("netFormName").value = d.name;
+        }
         $("netFormFreq").value = d.frequency || "";
         $("netFormBand").value = d.band || "";
         $("netFormMode").value = d.mode || "FM";
@@ -2539,16 +2704,24 @@
       }
 
       /**
-       * Applys net preset.
-       * @param key — key input parameter.
+       * Applys net preset by configured net type name or legacy preset key.
+       * @param keyOrNetType — net type name or legacy preset key.
        */
-      function applyNetPreset(key) {
-        const p = PRESETS[key];
+      function applyNetPreset(keyOrNetType) {
+        const map = getConfiguredNetTypeDefaults();
+        if (map[keyOrNetType]) {
+          renderNetTypeSelect(keyOrNetType);
+          $("netFormType").value = keyOrNetType;
+          applyNetTypeDefaults(keyOrNetType, true);
+          return;
+        }
+        const p = PRESETS[keyOrNetType];
         if (!p) return;
         const d = getNetTypeDefault(p.net_type);
-        $("netFormName").value = p.name;
+        renderNetTypeSelect(p.net_type);
+        $("netFormName").value = d.name || p.name;
         $("netFormType").value = p.net_type;
-        if (key === "hf80") {
+        if (keyOrNetType === "hf80") {
           $("netFormFreq").value = p.frequency;
           $("netFormBand").value = p.band;
           $("netFormMode").value = p.mode;
@@ -2750,13 +2923,17 @@
         $("btnNetFormDelete").classList.toggle("hidden", !editNet);
         $("netFormNcsLookupStatus").textContent = "";
 
+        renderNetPresets();
+
         if (editNet) {
           const ncsCall = editNet.ncs_call || state.config.operator_call;
           const ncsCi = (editNet.checkins || []).find(
             (c) => (c.callsign || "").trim().toUpperCase() === (ncsCall || "").trim().toUpperCase()
           );
+          const editType = editNet.net_type || Object.keys(getConfiguredNetTypeDefaults())[0] || "Club VHF/UHF";
+          renderNetTypeSelect(editType);
           $("netFormName").value = editNet.name || "";
-          $("netFormType").value = editNet.net_type || "Club VHF/UHF";
+          $("netFormType").value = editType;
           $("netFormNcs").value = ncsCall;
           $("netFormNcs").dataset.lastNcsCall = (ncsCall || "").trim().toUpperCase();
           $("netFormNcsName").value = editNet.ncs_name || ncsCi?.name || "";
@@ -2773,8 +2950,10 @@
         } else if (cloneSource) {
           $("netForm").reset();
           const ncsCall = cloneSource.ncs_call || state.config.operator_call;
+          const cloneType = cloneSource.net_type || Object.keys(getConfiguredNetTypeDefaults())[0] || "Club VHF/UHF";
+          renderNetTypeSelect(cloneType);
           $("netFormName").value = cloneSource.name || "";
-          $("netFormType").value = cloneSource.net_type || "Club VHF/UHF";
+          $("netFormType").value = cloneType;
           $("netFormNcs").value = ncsCall;
           $("netFormNcs").dataset.lastNcsCall = (ncsCall || "").trim().toUpperCase();
           $("netFormNcsName").value = cloneSource.ncs_name || "";
@@ -2793,6 +2972,8 @@
           }
         } else {
           $("netForm").reset();
+          const defaultType = Object.keys(getConfiguredNetTypeDefaults())[0] || "Club VHF/UHF";
+          renderNetTypeSelect(defaultType);
           const myCall = state.config.operator_call || "";
           $("netFormNcs").value = myCall;
           $("netFormNcs").dataset.lastNcsCall = myCall.trim().toUpperCase();
@@ -2805,7 +2986,7 @@
           if (presetKey) {
             applyNetPreset(presetKey);
           } else {
-            applyNetTypeDefaults($("netFormType").value || "Club VHF/UHF", false);
+            applyNetTypeDefaults($("netFormType").value || defaultType, false);
           }
           if (myCall && (!$("netFormNcsName").value || !$("netFormNcsQth").value)) {
             lookupNcsFields(myCall, NET_FORM_NCS_FIELDS, { onlyIfBlank: true });
@@ -5768,15 +5949,34 @@
           btn.addEventListener("click", () => $(btn.dataset.closeModal).classList.add("hidden"));
         });
 
-        document.querySelectorAll("[data-quick-preset]").forEach((btn) => {
-          btn.addEventListener("click", () => {
-            const map = { "Club VHF/UHF": "club2m", ARES: "ares", RACES: "races", Skywarn: "skywarn", NTS: "nts", HF: "hf40" };
-            requestNewNet(map[btn.dataset.quickPreset]);
-          });
+        $("btnAddNetType").addEventListener("click", () => {
+          appendNetTypeEditorRow("", { mode: "FM" }, true);
+        });
+        $("btnResetNetTypes").addEventListener("click", () => {
+          renderNetTypeDefaultsEditor(DEFAULT_NET_TYPE_DEFAULTS_CLIENT);
+          toast("Loaded default net types — click Save Preferences to apply");
+        });
+        $("prefNetDefaultsBody").addEventListener("click", (e) => {
+          const rmBtn = e.target.closest("[data-nt-remove]");
+          if (!rmBtn) return;
+          const rows = $("prefNetDefaultsBody").querySelectorAll("tr[data-nt-row]");
+          if (rows.length <= 1) {
+            toast("At least one net type must remain", "error");
+            return;
+          }
+          rmBtn.closest("tr[data-nt-row]")?.remove();
         });
 
-        document.querySelectorAll("[data-preset]").forEach((btn) => {
-          btn.addEventListener("click", () => applyNetPreset(btn.dataset.preset));
+        $("emptyPresetsRow").addEventListener("click", (e) => {
+          const btn = e.target.closest("[data-quick-preset]");
+          if (!btn) return;
+          requestNewNet(btn.dataset.quickPreset);
+        });
+
+        $("netPresetRow").addEventListener("click", (e) => {
+          const btn = e.target.closest("[data-net-type-preset], [data-preset]");
+          if (!btn) return;
+          applyNetPreset(btn.dataset.netTypePreset || btn.dataset.preset);
         });
 
         // Interactive KPI stat chips act as quick filters

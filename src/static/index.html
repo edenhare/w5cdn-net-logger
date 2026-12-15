@@ -182,7 +182,7 @@
                 Start a new Amateur Radio net session or choose an existing net from Net Sessions.
                 Your NCS callsign is checked in automatically as station #1.
               </p>
-            <div class="empty-presets">
+            <div class="empty-presets" id="emptyPresetsRow">
               <button class="btn btn-primary" data-quick-preset="Club VHF/UHF">+ Club 2m VHF Net</button>
               <button class="btn btn-amber" data-quick-preset="ARES">+ ARES Net</button>
               <button class="btn btn-amber" data-quick-preset="RACES">+ RACES Net</button>
@@ -742,7 +742,7 @@
           <nav class="prefs-nav" role="tablist" aria-orientation="vertical" aria-label="Preference Categories">
             <button type="button" role="tab" class="prefs-nav-btn active" data-pref-tab="appearance">Appearance &amp; Fonts</button>
             <button type="button" role="tab" class="prefs-nav-btn" data-pref-tab="operator">Operator/Station</button>
-            <button type="button" role="tab" class="prefs-nav-btn" data-pref-tab="netdefaults">Net Defaults</button>
+            <button type="button" role="tab" class="prefs-nav-btn" data-pref-tab="netdefaults">Net Types &amp; Defaults</button>
             <button type="button" role="tab" class="prefs-nav-btn" data-pref-tab="nts">NTS / Radiograms</button>
             <button type="button" role="tab" class="prefs-nav-btn" data-pref-tab="qrz">QRZ Lookup</button>
             <button type="button" role="tab" class="prefs-nav-btn" data-pref-tab="skywarn">Skywarn / NWS</button>
@@ -1170,20 +1170,28 @@
             </div>
           </div>
 
-          <!-- Tab 3: Default Frequencies, Modes & PL/Offsets per Net Type -->
+          <!-- Tab 3: Net Types & Default Frequencies, Modes & PL/Offsets -->
           <div id="prefTabNetDefaults" class="hidden" style="display:flex; flex-direction:column; gap:10px;">
-            <div style="font-size:0.86em; color:var(--text-secondary);">
-              Configure default frequency, band, mode, and repeater tone/offset for each net type. These auto-fill when starting a new net, and you can still override them anytime on the Start Net dialog.
+            <div style="display:flex; align-items:flex-start; justify-content:space-between; gap:10px; flex-wrap:wrap;">
+              <div style="font-size:0.86em; color:var(--text-secondary); flex:1; min-width:220px;">
+                Add, rename, or remove net types (such as ARES Net, Skywarn, or custom club nets) and configure each type's default net name, frequency, band, mode, and repeater tone/offset.
+              </div>
+              <div style="display:flex; gap:6px; flex-shrink:0;">
+                <button type="button" class="btn btn-primary btn-xs" id="btnAddNetType">+ Add Net Type</button>
+                <button type="button" class="btn btn-xs" id="btnResetNetTypes" title="Restore the built-in default net types">Reset Defaults</button>
+              </div>
             </div>
             <div style="overflow:auto; border:1px solid var(--border); border-radius:var(--radius-sm); background:var(--bg-input);">
-              <table style="width:100%; border-collapse:collapse; font-size:0.86em;">
+              <table style="width:100%; border-collapse:collapse; font-size:0.85em;">
                 <thead>
                   <tr>
-                    <th style="padding:7px 8px; text-align:left; border-bottom:1px solid var(--border);">Net Type</th>
-                    <th style="padding:7px 8px; text-align:left; border-bottom:1px solid var(--border);">Frequency (MHz)</th>
-                    <th style="padding:7px 8px; text-align:left; border-bottom:1px solid var(--border);">Band</th>
-                    <th style="padding:7px 8px; text-align:left; border-bottom:1px solid var(--border);">Mode</th>
-                    <th style="padding:7px 8px; text-align:left; border-bottom:1px solid var(--border);">PL Tone / Offset</th>
+                    <th style="padding:7px 6px; text-align:left; border-bottom:1px solid var(--border);">Net Type</th>
+                    <th style="padding:7px 6px; text-align:left; border-bottom:1px solid var(--border);">Default Net Name</th>
+                    <th style="padding:7px 6px; text-align:left; border-bottom:1px solid var(--border);">Frequency (MHz)</th>
+                    <th style="padding:7px 6px; text-align:left; border-bottom:1px solid var(--border);">Band</th>
+                    <th style="padding:7px 6px; text-align:left; border-bottom:1px solid var(--border);">Mode</th>
+                    <th style="padding:7px 6px; text-align:left; border-bottom:1px solid var(--border);">PL Tone / Offset</th>
+                    <th style="padding:7px 6px; text-align:center; border-bottom:1px solid var(--border); width:36px;" aria-label="Actions"></th>
                   </tr>
                 </thead>
                 <tbody id="prefNetDefaultsBody"></tbody>
@@ -1451,7 +1459,7 @@
         <div class="modal-body">
           <div id="netPresetSection">
             <label style="font-size:0.76em; color:var(--text-muted); font-weight:700; text-transform:uppercase; display:block; margin-bottom:6px;">Quick Presets</label>
-            <div class="preset-row">
+            <div class="preset-row" id="netPresetRow">
               <button type="button" class="btn btn-xs" data-preset="club2m">Club 2m FM</button>
               <button type="button" class="btn btn-xs btn-amber" data-preset="ares">ARES Net</button>
               <button type="button" class="btn btn-xs btn-amber" data-preset="races">RACES Net</button>

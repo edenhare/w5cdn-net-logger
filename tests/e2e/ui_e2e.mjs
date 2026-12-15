@@ -200,6 +200,7 @@ async function run() {
     await page.fill("#netFormNcsQth", "Canton, TX");
     await page.click("#netFormSubmitBtn");
     await page.waitForSelector("#netModalBackdrop", { state: "hidden" });
+    await page.waitForFunction(() => document.getElementById("netSpecs")?.textContent?.includes("Riley Updated"));
     const specsAfterEdit = await page.textContent("#netSpecs");
     assert.ok(specsAfterEdit.includes("Riley Updated") && specsAfterEdit.includes("Canton, TX"), "Net specs should show updated NCS name and QTH");
     const tbodyAfterEdit = await page.textContent("#checkinsTbody");
@@ -729,6 +730,17 @@ async function run() {
     assert.equal(await page.getAttribute("#prefQrzPass", "type"), "password", "Secret toggle should hide QRZ password input");
     await page.click('[data-pref-tab="netdefaults"]');
     assert.equal(await page.isVisible("#prefTabNetDefaults"), true, "Net Defaults tab should be visible");
+    // Edit an existing net type ("ARES" -> "ARES Net") and add a custom net type ("CERT Net")
+    await page.locator('#prefNetDefaultsBody tr[data-nt-row="ARES"] [data-nt-field="type"]').fill("ARES Net");
+    await page.click("#btnAddNetType");
+    const newRow = page.locator("#prefNetDefaultsBody tr[data-nt-row]").last();
+    await newRow.locator('[data-nt-field="type"]').fill("CERT Net");
+    await newRow.locator('[data-nt-field="name"]').fill("Smith County CERT Net");
+    await newRow.locator('[data-nt-field="frequency"]').fill("444.500");
+    await newRow.locator('[data-nt-field="band"]').fill("70cm");
+    await newRow.locator('[data-nt-field="mode"]').selectOption("FM");
+    await newRow.locator('[data-nt-field="tone_offset"]').fill("PL 123.0 Hz, +5.000");
+
     await page.click('[data-pref-tab="script"]');
     assert.equal(await page.isVisible("#prefTabScript"), true, "NCS Scripts tab should be visible");
     for (const tag of ["{{LOCAL_TIME}}", "{{LOCAL_DATE}}", "{{LOCAL_TZ}}", "{{LOCAL_UTC_TIME}}"]) {
@@ -744,8 +756,25 @@ async function run() {
     );
     await page.click("#btnSaveCurrentScript");
     await page.waitForTimeout(150);
-    await page.click("#btnCancelPrefs");
+    await page.click('#prefsForm button[type="submit"]');
     await page.waitForSelector("#prefsModalBackdrop", { state: "hidden" });
+
+    // Verify renamed & custom net types appear in Start New Net modal dropdown & quick presets
+    await page.click("#btnNewNet");
+    await page.waitForSelector("#openNetWarnBackdrop:not(.hidden)");
+    await page.click("#btnWarnKeepAndNew");
+    await page.waitForSelector("#netModalBackdrop:not(.hidden)");
+    const netTypeOptions = await page.locator("#netFormType option").allTextContents();
+    assert.ok(netTypeOptions.includes("ARES Net"), "Renamed net type 'ARES Net' should appear in Net Type dropdown");
+    assert.ok(netTypeOptions.includes("CERT Net"), "Added custom net type 'CERT Net' should appear in Net Type dropdown");
+    await page.click('#netPresetRow [data-net-type-preset="CERT Net"]');
+    assert.equal(await page.inputValue("#netFormType"), "CERT Net", "Clicking custom CERT Net preset should select CERT Net");
+    assert.equal(await page.inputValue("#netFormName"), "Smith County CERT Net", "Clicking custom CERT Net preset should fill default net name");
+    assert.equal(await page.inputValue("#netFormFreq"), "444.500", "Clicking custom CERT Net preset should fill default frequency");
+    assert.equal(await page.inputValue("#netFormBand"), "70cm", "Clicking custom CERT Net preset should fill default band");
+    assert.equal(await page.inputValue("#netFormTone"), "PL 123.0 Hz, +5.000", "Clicking custom CERT Net preset should fill default tone/offset");
+    await page.click('[data-close-modal="netModalBackdrop"]');
+    await page.waitForSelector("#netModalBackdrop", { state: "hidden" });
 
     const renderedScript = (await page.textContent("#scriptReaderBody")) || "";
     assert.ok(
