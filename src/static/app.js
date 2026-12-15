@@ -781,8 +781,29 @@
         const checkins = (net && net.checkins) ? net.checkins : [];
         const tfcCount = checkins.filter((c) => c.has_traffic).length;
 
+        const ncsCallVal = (net && net.ncs_call) || state.config.operator_call || "W5CDN";
+        const ncsCi = checkins.find((c) => (c.callsign || "").toUpperCase() === ncsCallVal.toUpperCase());
+        const ncsNameVal =
+          (net && net.ncs_name) ||
+          (ncsCi && ncsCi.name) ||
+          (ncsCallVal.toUpperCase() === (state.config.operator_call || "").toUpperCase() ? state.prefs?.operator_name || "" : "") ||
+          "[NCS Name]";
+        const ncsQthVal =
+          (net && net.ncs_qth) ||
+          (ncsCi && ncsCi.qth) ||
+          (ncsCallVal.toUpperCase() === (state.config.operator_call || "").toUpperCase() ? state.prefs?.operator_qth || "" : "") ||
+          "[NCS QTH]";
+        const ncsGridVal =
+          (net && net.ncs_grid) ||
+          (ncsCi && ncsCi.grid) ||
+          (ncsCallVal.toUpperCase() === (state.config.operator_call || "").toUpperCase() ? state.prefs?.home_grid || "" : "") ||
+          "[NCS Grid]";
+
         const replacements = {
-          "{{NCS_CALL}}": (net && net.ncs_call) || state.config.operator_call || "W5CDN",
+          "{{NCS_CALL}}": ncsCallVal,
+          "{{NCS_NAME}}": ncsNameVal,
+          "{{NCS_QTH}}": ncsQthVal,
+          "{{NCS_GRID}}": ncsGridVal,
           "{{SECONDARY_NCS}}": (net && net.secondary_ncs) || state.prefs?.default_secondary_ncs || "[Secondary NCS]",
           "{{NET_NAME}}": (net && net.name) || "[Net Name]",
           "{{NET_TYPE}}": (net && net.net_type) || "[Net Type]",
@@ -1688,7 +1709,7 @@
         const visibleNets = q
           ? state.nets.filter((net) => {
               const statusWord = net.ended_at ? "closed" : "open active";
-              const hay = `${net.name} ${net.net_type} ${net.frequency} ${net.band} ${net.mode} ${net.ncs_call} ${net.secondary_ncs || ""} ${net.started_at} ${statusWord}`.toLowerCase();
+              const hay = `${net.name} ${net.net_type} ${net.frequency} ${net.band} ${net.mode} ${net.ncs_call} ${net.ncs_name || ""} ${net.ncs_qth || ""} ${net.secondary_ncs || ""} ${net.started_at} ${statusWord}`.toLowerCase();
               return hay.includes(q);
             })
           : state.nets;
@@ -1720,7 +1741,10 @@
                 <span>•</span>
                 <span>${datePart}${!isOpen ? ` • Closed ${formatUtcTime(net.ended_at)}` : ""}</span>
                 ${net.traffic_count > 0 ? `<span class="pill pill-traffic">⚡ ${net.traffic_count}</span>` : ""}
-                ${!isOpen ? `<button type="button" class="btn btn-xs" data-clone-net="${net.id}" style="margin-left:auto;" title="Start a new session copying this net's settings">Start Next</button>` : ""}
+                <span style="margin-left:auto; display:inline-flex; gap:5px; align-items:center;">
+                  ${!isOpen ? `<button type="button" class="btn btn-xs" data-clone-net="${net.id}" title="Start a new session copying this net's settings">Start Next</button>` : ""}
+                  <button type="button" class="btn btn-danger btn-xs" data-delete-net="${net.id}" title="Permanently delete this net session (e.g. aborted net)">Delete</button>
+                </span>
               </div>
             </div>
           `;
@@ -1826,8 +1850,11 @@
         const roundNum = state.rollRoundByNet.get(net.id) || 1;
         $("rollRoundLabel").textContent = `Rd ${roundNum}`;
 
+        const ncsExtra = [net.ncs_name, [net.ncs_qth, net.ncs_grid].filter(Boolean).join(" / ")].filter(Boolean).join(" • ");
         const specs = [
-          net.ncs_call ? `<span class="net-spec-item">NCS: <strong class="mono">${escHtml(net.ncs_call)}</strong></span>` : "",
+          net.ncs_call
+            ? `<span class="net-spec-item">NCS: <strong class="mono">${escHtml(net.ncs_call)}</strong>${ncsExtra ? ` <span style="color:var(--text-secondary);">(${escHtml(ncsExtra)})</span>` : ""}</span>`
+            : "",
           net.secondary_ncs ? `<span class="net-spec-item">Sec. NCS: <strong class="mono">${escHtml(net.secondary_ncs)}</strong></span>` : "",
           net.frequency ? `<span class="net-spec-item">Freq: <strong class="mono">${escHtml(net.frequency)}</strong></span>` : "",
           net.band ? `<span class="net-spec-item">Band: <strong class="mono">${escHtml(net.band)}</strong></span>` : "",
@@ -2518,6 +2545,102 @@
         }
       }
 
+      const ncsLookupSeq = new Map();
+
+      /**
+       * Looks up an NCS callsign (active net check-ins -> /api/lookup -> operator preferences)
+       * and populates the target name/location form inputs without clobbering user-typed edits.
+       */
+      async function lookupNcsFields(callsign, fieldIds, opts = {}) {
+        const cleanCall = String(callsign || "").trim().toUpperCase();
+        const statusEl = fieldIds.status ? $(fieldIds.status) : null;
+        const seqKey = fieldIds.name;
+        const mySeq = (ncsLookupSeq.get(seqKey) || 0) + 1;
+        ncsLookupSeq.set(seqKey, mySeq);
+        if (!cleanCall) {
+          if (statusEl) statusEl.textContent = "";
+          return null;
+        }
+        const isStale = () => ncsLookupSeq.get(seqKey) !== mySeq;
+        const setVal = (id, val) => {
+          const el = $(id);
+          if (!el) return;
+          if (!opts.onlyIfBlank || !el.value.trim()) {
+            el.value = val || "";
+          }
+        };
+
+        // 1. Check active net check-in list first for an immediate station match
+        const activeCi = (state.activeNet?.checkins || []).find(
+          (c) => (c.callsign || "").trim().toUpperCase() === cleanCall
+        );
+        if (activeCi && (activeCi.name || activeCi.qth || activeCi.grid)) {
+          setVal(fieldIds.name, activeCi.name || "");
+          setVal(fieldIds.qth, activeCi.qth || "");
+          setVal(fieldIds.grid, (activeCi.grid || "").toUpperCase());
+          setVal(fieldIds.county, activeCi.county || "");
+          setVal(fieldIds.state, (activeCi.state || "").toUpperCase());
+          if (statusEl) statusEl.textContent = "from net log";
+          if (!opts.forceRefresh) return activeCi;
+        }
+
+        if (statusEl) statusEl.textContent = "looking up...";
+        try {
+          const qs = opts.forceRefresh ? "?refresh=1" : "";
+          const data = await api(`/api/lookup/${encodeURIComponent(cleanCall)}${qs}`);
+          if (isStale()) return null;
+          const resolvedName = data.preferred_name || data.name || "";
+          const resolvedQth = data.qth || [data.city, data.state].filter(Boolean).join(", ");
+          const resolvedGrid = (data.grid || "").toUpperCase();
+          const resolvedCounty = data.county || "";
+          const resolvedState = (data.state || "").toUpperCase();
+          if (data.found && (resolvedName || resolvedQth || resolvedGrid)) {
+            setVal(fieldIds.name, resolvedName);
+            setVal(fieldIds.qth, resolvedQth);
+            setVal(fieldIds.grid, resolvedGrid);
+            setVal(fieldIds.county, resolvedCounty);
+            setVal(fieldIds.state, resolvedState);
+            if (statusEl) statusEl.textContent = data.from_cache ? "cached" : (data.source || "found");
+            return data;
+          }
+        } catch {
+          // Offline or lookup unavailable — fall through to local prefs if applicable
+        }
+        if (isStale()) return null;
+
+        const myCall = ((state.prefs && state.prefs.operator_call) || state.config.operator_call || "").trim().toUpperCase();
+        if (cleanCall === myCall && state.prefs) {
+          setVal(fieldIds.name, state.prefs.operator_name || "");
+          setVal(fieldIds.qth, state.prefs.operator_qth || "");
+          setVal(fieldIds.grid, (state.prefs.home_grid || "").toUpperCase());
+          setVal(fieldIds.county, state.prefs.nws_county || "");
+          setVal(fieldIds.state, (state.prefs.nws_state || "").toUpperCase());
+          if (statusEl) statusEl.textContent = "operator prefs";
+          return null;
+        }
+
+        if (statusEl) statusEl.textContent = "not found — enter manually";
+        return null;
+      }
+
+      const NET_FORM_NCS_FIELDS = {
+        name: "netFormNcsName",
+        qth: "netFormNcsQth",
+        grid: "netFormNcsGrid",
+        county: "netFormNcsCounty",
+        state: "netFormNcsState",
+        status: "netFormNcsLookupStatus",
+      };
+
+      const HANDOFF_NCS_FIELDS = {
+        name: "handoffNcsName",
+        qth: "handoffNcsQth",
+        grid: "handoffNcsGrid",
+        county: "handoffNcsCounty",
+        state: "handoffNcsState",
+        status: "handoffLookupStatus",
+      };
+
       /**
        * Opens net modal.
        * @param editNet — edit net input parameter.
@@ -2532,11 +2655,23 @@
           : (cloneSource ? "Start Next Session (Review NCS & Details)" : "Start New Net Session");
         $("netFormSubmitBtn").textContent = editNet ? "Save Changes" : "Start Net";
         $("netPresetSection").classList.toggle("hidden", Boolean(editNet));
+        $("btnNetFormDelete").classList.toggle("hidden", !editNet);
+        $("netFormNcsLookupStatus").textContent = "";
 
         if (editNet) {
+          const ncsCall = editNet.ncs_call || state.config.operator_call;
+          const ncsCi = (editNet.checkins || []).find(
+            (c) => (c.callsign || "").trim().toUpperCase() === (ncsCall || "").trim().toUpperCase()
+          );
           $("netFormName").value = editNet.name || "";
           $("netFormType").value = editNet.net_type || "Club VHF/UHF";
-          $("netFormNcs").value = editNet.ncs_call || state.config.operator_call;
+          $("netFormNcs").value = ncsCall;
+          $("netFormNcs").dataset.lastNcsCall = (ncsCall || "").trim().toUpperCase();
+          $("netFormNcsName").value = editNet.ncs_name || ncsCi?.name || "";
+          $("netFormNcsQth").value = editNet.ncs_qth || ncsCi?.qth || "";
+          $("netFormNcsGrid").value = (editNet.ncs_grid || ncsCi?.grid || "").toUpperCase();
+          $("netFormNcsCounty").value = editNet.ncs_county || ncsCi?.county || "";
+          $("netFormNcsState").value = (editNet.ncs_state || ncsCi?.state || "").toUpperCase();
           $("netFormSecondaryNcs").value = editNet.secondary_ncs || "";
           $("netFormFreq").value = editNet.frequency || "";
           $("netFormBand").value = editNet.band || "";
@@ -2545,23 +2680,43 @@
           $("netFormNotes").value = editNet.notes || "";
         } else if (cloneSource) {
           $("netForm").reset();
+          const ncsCall = cloneSource.ncs_call || state.config.operator_call;
           $("netFormName").value = cloneSource.name || "";
           $("netFormType").value = cloneSource.net_type || "Club VHF/UHF";
-          $("netFormNcs").value = cloneSource.ncs_call || state.config.operator_call;
+          $("netFormNcs").value = ncsCall;
+          $("netFormNcs").dataset.lastNcsCall = (ncsCall || "").trim().toUpperCase();
+          $("netFormNcsName").value = cloneSource.ncs_name || "";
+          $("netFormNcsQth").value = cloneSource.ncs_qth || "";
+          $("netFormNcsGrid").value = (cloneSource.ncs_grid || "").toUpperCase();
+          $("netFormNcsCounty").value = cloneSource.ncs_county || "";
+          $("netFormNcsState").value = (cloneSource.ncs_state || "").toUpperCase();
           $("netFormSecondaryNcs").value = cloneSource.secondary_ncs || "";
           $("netFormFreq").value = cloneSource.frequency || "";
           $("netFormBand").value = cloneSource.band || "";
           $("netFormMode").value = cloneSource.mode || "FM";
           $("netFormTone").value = cloneSource.tone_offset || "";
           $("netFormNotes").value = "";
+          if (!$("netFormNcsName").value && !$("netFormNcsQth").value && ncsCall) {
+            lookupNcsFields(ncsCall, NET_FORM_NCS_FIELDS, { onlyIfBlank: true });
+          }
         } else {
           $("netForm").reset();
-          $("netFormNcs").value = state.config.operator_call;
+          const myCall = state.config.operator_call || "";
+          $("netFormNcs").value = myCall;
+          $("netFormNcs").dataset.lastNcsCall = myCall.trim().toUpperCase();
+          $("netFormNcsName").value = state.prefs?.operator_name || "";
+          $("netFormNcsQth").value = state.prefs?.operator_qth || "";
+          $("netFormNcsGrid").value = (state.prefs?.home_grid || "").toUpperCase();
+          $("netFormNcsCounty").value = state.prefs?.nws_county || "";
+          $("netFormNcsState").value = (state.prefs?.nws_state || "").toUpperCase();
           $("netFormSecondaryNcs").value = (state.prefs && state.prefs.default_secondary_ncs) || "";
           if (presetKey) {
             applyNetPreset(presetKey);
           } else {
             applyNetTypeDefaults($("netFormType").value || "Club VHF/UHF", false);
+          }
+          if (myCall && (!$("netFormNcsName").value || !$("netFormNcsQth").value)) {
+            lookupNcsFields(myCall, NET_FORM_NCS_FIELDS, { onlyIfBlank: true });
           }
         }
         $("netModalBackdrop").classList.remove("hidden");
@@ -2576,10 +2731,22 @@
        */
       async function handleNetFormSubmit(e) {
         e.preventDefault();
+        const ncsCall = $("netFormNcs").value.trim().toUpperCase() || state.config.operator_call;
+        const prevNcs = ($("netFormNcs").dataset.lastNcsCall || "").trim().toUpperCase();
+        if (ncsCall && (ncsCall !== prevNcs || (!$("netFormNcsName").value.trim() && !$("netFormNcsQth").value.trim()))) {
+          if (!$("netFormNcsName").value.trim() && !$("netFormNcsQth").value.trim()) {
+            await lookupNcsFields(ncsCall, NET_FORM_NCS_FIELDS, { onlyIfBlank: true });
+          }
+        }
         const payload = {
           name: $("netFormName").value.trim(),
           net_type: $("netFormType").value,
-          ncs_call: $("netFormNcs").value.trim().toUpperCase() || state.config.operator_call,
+          ncs_call: ncsCall,
+          ncs_name: $("netFormNcsName").value.trim(),
+          ncs_qth: $("netFormNcsQth").value.trim(),
+          ncs_grid: $("netFormNcsGrid").value.trim().toUpperCase(),
+          ncs_county: $("netFormNcsCounty").value.trim(),
+          ncs_state: $("netFormNcsState").value.trim().toUpperCase(),
           secondary_ncs: $("netFormSecondaryNcs").value.trim().toUpperCase(),
           frequency: $("netFormFreq").value.trim(),
           band: $("netFormBand").value.trim(),
@@ -2716,8 +2883,9 @@
         statusPill.className = `net-state-badge ${isOpen ? "open" : "closed"}`;
 
         const durationStr = formatDurationShort(net.started_at, net.ended_at);
+        const repNcsExtra = [net.ncs_name, [net.ncs_qth, net.ncs_grid].filter(Boolean).join(" / ")].filter(Boolean).join(" • ");
         const metaParts = [
-          `<span>NCS: <strong class="mono">${escHtml(net.ncs_call || state.config.operator_call)}</strong></span>`,
+          `<span>NCS: <strong class="mono">${escHtml(net.ncs_call || state.config.operator_call)}</strong>${repNcsExtra ? ` (${escHtml(repNcsExtra)})` : ""}</span>`,
           net.secondary_ncs ? `<span>Sec. NCS: <strong class="mono">${escHtml(net.secondary_ncs)}</strong></span>` : "",
           net.frequency ? `<span>Freq: <strong class="mono">${escHtml(net.frequency)}</strong></span>` : "",
           net.band ? `<span>Band: <strong class="mono">${escHtml(net.band)}</strong></span>` : "",
@@ -4446,12 +4614,82 @@
         const sec = (state.activeNet.secondary_ncs || "").trim();
         $("ncsHandoffInfo").textContent = sec
           ? `Current NCS: ${state.activeNet.ncs_call} • Secondary NCS: ${sec}. Confirming handoff to ${sec} transfers primary control and moves ${state.activeNet.ncs_call} to Secondary NCS.`
-          : `Current NCS: ${state.activeNet.ncs_call}. Enter the relief operator's callsign to log a timestamped handoff and transfer net control.`;
+          : `Current NCS: ${state.activeNet.ncs_call}. Enter the relief operator's callsign, name, and location to update net data and the check-in list.`;
         $("handoffNewNcs").value = sec;
+        $("handoffNewNcs").dataset.lastHandoffCall = sec.toUpperCase();
+        $("handoffNcsName").value = "";
+        $("handoffNcsQth").value = "";
+        $("handoffNcsGrid").value = "";
+        $("handoffNcsCounty").value = "";
+        $("handoffNcsState").value = "";
+        $("handoffLookupStatus").textContent = "";
         $("handoffNotes").value = "";
         $("ncsHandoffBackdrop").classList.remove("hidden");
+        if (sec) {
+          lookupNcsFields(sec, HANDOFF_NCS_FIELDS, { onlyIfBlank: false });
+        }
         $("handoffNewNcs").focus();
         if (sec) $("handoffNewNcs").select();
+      }
+
+      /**
+       * Opens confirmation modal before permanently deleting a net session.
+       */
+      function openDeleteNetModal(netOrId) {
+        const net =
+          typeof netOrId === "number"
+            ? (state.nets || []).find((n) => n.id === netOrId) ||
+              (state.activeNet && state.activeNet.id === netOrId ? state.activeNet : null)
+            : netOrId;
+        if (!net) return;
+        state.pendingDeleteNetId = net.id;
+        state.pendingDeleteNetName = net.name;
+        const statusWord = net.ended_at ? "CLOSED" : "OPEN";
+        const count = net.checkin_count ?? (net.checkins ? net.checkins.length : 0);
+        $("deleteNetSummary").textContent = `Permanently delete "${net.name}"?`;
+        $("deleteNetMeta").textContent = `${statusWord} • ${net.net_type || "Net"} • NCS: ${net.ncs_call || "N/A"} • ${count} check-in${count === 1 ? "" : "s"} • Started ${(net.started_at || "").replace("T", " ")}`;
+        $("deleteNetBackdrop").classList.remove("hidden");
+        $("btnConfirmDeleteNet").focus();
+      }
+
+      /**
+       * Permanently deletes the pending net session and refreshes UI state.
+       */
+      async function confirmDeleteNet() {
+        const netId = state.pendingDeleteNetId;
+        const netName = state.pendingDeleteNetName || "net";
+        if (!netId) return;
+        const btn = $("btnConfirmDeleteNet");
+        btn.disabled = true;
+        try {
+          await api(`/api/nets/${netId}`, { method: "DELETE" });
+          state.pendingDeleteNetId = null;
+          state.pendingDeleteNetName = "";
+          $("deleteNetBackdrop").classList.add("hidden");
+          $("netModalBackdrop").classList.add("hidden");
+          state.editingNetId = null;
+          const deletedActive = Boolean(state.activeNet && state.activeNet.id === netId);
+          state.nets = await api("/api/nets");
+          if (deletedActive) {
+            state.activeNet = null;
+            state.selectedCheckinId = null;
+          }
+          renderNetsList();
+          renderActiveNet();
+          renderScriptReader();
+          updateClocks();
+          if (state.prefs.panel_layout?.radiograms?.visible) {
+            syncRadiogramsPanel();
+          }
+          if (state.prefs.panel_layout?.ntsHistory?.visible) {
+            loadNtsHistory();
+          }
+          toast(`Deleted net "${netName}"`, "success");
+        } catch (err) {
+          toast(`Delete net failed: ${err.message}`, "error");
+        } finally {
+          btn.disabled = false;
+        }
       }
 
       /**
@@ -5066,7 +5304,7 @@
           "prefsModalBackdrop", "openNetWarnBackdrop", "netModalBackdrop", "editCheckinBackdrop",
           "quickNoteBackdrop", "radiogramViewBackdrop", "radiogramEditorBackdrop", "monthlyReportBackdrop",
           "panelsModalBackdrop", "netReportBackdrop", "nwsReportBackdrop", "ncsHandoffBackdrop",
-          "digitalSendBackdrop", "shortcutsBackdrop",
+          "deleteNetBackdrop", "digitalSendBackdrop", "shortcutsBackdrop",
         ].forEach((id) => $(id).classList.add("hidden"));
       }
 
@@ -5079,7 +5317,7 @@
           "prefsModalBackdrop", "openNetWarnBackdrop", "netModalBackdrop", "editCheckinBackdrop",
           "quickNoteBackdrop", "radiogramViewBackdrop", "radiogramEditorBackdrop", "monthlyReportBackdrop",
           "panelsModalBackdrop", "netReportBackdrop", "nwsReportBackdrop", "ncsHandoffBackdrop",
-          "digitalSendBackdrop", "shortcutsBackdrop",
+          "deleteNetBackdrop", "digitalSendBackdrop", "shortcutsBackdrop",
         ].some((id) => !$(id).classList.contains("hidden"));
       }
 
@@ -5726,6 +5964,12 @@
         $("radiogramForm").addEventListener("submit", handleRadiogramSubmit);
 
         $("netsList").addEventListener("click", (e) => {
+          const deleteBtn = e.target.closest("[data-delete-net]");
+          if (deleteBtn) {
+            e.stopPropagation();
+            openDeleteNetModal(Number(deleteBtn.dataset.deleteNet));
+            return;
+          }
           const cloneBtn = e.target.closest("[data-clone-net]");
           if (cloneBtn) {
             e.stopPropagation();
@@ -5741,21 +5985,48 @@
 
         $("btnIdTimer").addEventListener("click", () => resetIdTimer(false));
         $("btnNcsHandoff").addEventListener("click", openNcsHandoffModal);
+        $("btnHandoffLookup").addEventListener("click", () => {
+          const call = $("handoffNewNcs").value.trim().toUpperCase();
+          if (call) lookupNcsFields(call, HANDOFF_NCS_FIELDS, { onlyIfBlank: false, forceRefresh: true });
+        });
+        $("handoffNewNcs").addEventListener("blur", () => {
+          const call = $("handoffNewNcs").value.trim().toUpperCase();
+          const prev = ($("handoffNewNcs").dataset.lastHandoffCall || "").trim().toUpperCase();
+          if (call && call !== prev) {
+            $("handoffNewNcs").dataset.lastHandoffCall = call;
+            $("handoffNcsName").value = "";
+            $("handoffNcsQth").value = "";
+            $("handoffNcsGrid").value = "";
+            $("handoffNcsCounty").value = "";
+            $("handoffNcsState").value = "";
+            lookupNcsFields(call, HANDOFF_NCS_FIELDS, { onlyIfBlank: true });
+          }
+        });
         $("ncsHandoffForm").addEventListener("submit", async (e) => {
           e.preventDefault();
           if (!state.activeNet) return;
           const newNcs = $("handoffNewNcs").value.trim().toUpperCase();
           if (!newNcs) return;
+          const prev = ($("handoffNewNcs").dataset.lastHandoffCall || "").trim().toUpperCase();
+          if (newNcs !== prev && !$("handoffNcsName").value.trim() && !$("handoffNcsQth").value.trim()) {
+            await lookupNcsFields(newNcs, HANDOFF_NCS_FIELDS, { onlyIfBlank: true });
+          }
           try {
             state.activeNet = await api(`/api/nets/${state.activeNet.id}/handoff`, {
               method: "POST",
               body: JSON.stringify({
                 new_ncs_call: newNcs,
+                ncs_name: $("handoffNcsName").value.trim(),
+                ncs_qth: $("handoffNcsQth").value.trim(),
+                ncs_grid: $("handoffNcsGrid").value.trim().toUpperCase(),
+                ncs_county: $("handoffNcsCounty").value.trim(),
+                ncs_state: $("handoffNcsState").value.trim().toUpperCase(),
                 notes: $("handoffNotes").value.trim(),
               }),
             });
             $("ncsHandoffBackdrop").classList.add("hidden");
             await loadNets(state.activeNet.id);
+            renderScriptReader();
             resetIdTimer(true);
             toast(`Net Control handed off to ${newNcs}`, "success");
           } catch (err) {
@@ -5767,6 +6038,30 @@
         });
         $("btnEditNet").addEventListener("click", () => {
           if (state.activeNet) openNetModal(state.activeNet);
+        });
+        $("btnDeleteNet").addEventListener("click", () => {
+          if (state.activeNet) openDeleteNetModal(state.activeNet);
+        });
+        $("btnNetFormDelete").addEventListener("click", () => {
+          if (state.editingNetId) openDeleteNetModal(state.editingNetId);
+        });
+        $("btnConfirmDeleteNet").addEventListener("click", confirmDeleteNet);
+        $("btnNetFormNcsLookup").addEventListener("click", () => {
+          const call = $("netFormNcs").value.trim().toUpperCase();
+          if (call) lookupNcsFields(call, NET_FORM_NCS_FIELDS, { onlyIfBlank: false, forceRefresh: true });
+        });
+        $("netFormNcs").addEventListener("blur", () => {
+          const call = $("netFormNcs").value.trim().toUpperCase();
+          const prev = ($("netFormNcs").dataset.lastNcsCall || "").trim().toUpperCase();
+          if (call && call !== prev) {
+            $("netFormNcs").dataset.lastNcsCall = call;
+            $("netFormNcsName").value = "";
+            $("netFormNcsQth").value = "";
+            $("netFormNcsGrid").value = "";
+            $("netFormNcsCounty").value = "";
+            $("netFormNcsState").value = "";
+            lookupNcsFields(call, NET_FORM_NCS_FIELDS, { onlyIfBlank: true });
+          }
         });
 
         $("btnCloseReopenNet").addEventListener("click", async () => {
@@ -5802,6 +6097,13 @@
             $("netFormSecondaryNcs").value = myCall;
             if ($("netFormNcs").value.trim().toUpperCase() === myCall) {
               $("netFormNcs").value = "";
+              $("netFormNcs").dataset.lastNcsCall = "";
+              $("netFormNcsName").value = "";
+              $("netFormNcsQth").value = "";
+              $("netFormNcsGrid").value = "";
+              $("netFormNcsCounty").value = "";
+              $("netFormNcsState").value = "";
+              $("netFormNcsLookupStatus").textContent = "";
             }
           }
           $("netFormNcs").focus();
@@ -6247,7 +6549,7 @@
         // and editCheckinBackdrop are intentionally omitted so clicking outside never loses input (use Save, Cancel, or Esc).
         [
           "openNetWarnBackdrop",
-          "panelsModalBackdrop", "netReportBackdrop", "nwsReportBackdrop", "ncsHandoffBackdrop", "digitalSendBackdrop", "shortcutsBackdrop",
+          "panelsModalBackdrop", "netReportBackdrop", "nwsReportBackdrop", "ncsHandoffBackdrop", "deleteNetBackdrop", "digitalSendBackdrop", "shortcutsBackdrop",
         ].forEach((id) => {
           $(id).addEventListener("click", (e) => {
             if (e.target === $(id)) $(id).classList.add("hidden");

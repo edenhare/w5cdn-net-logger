@@ -210,6 +210,7 @@
                   <button class="btn btn-sm" id="btnCloneNet" title="Start a new session copying this net's frequency, mode, and settings">Start Next</button>
                   <button class="btn btn-sm" id="btnEditNet">Edit Net</button>
                   <button class="btn btn-amber btn-sm" id="btnCloseReopenNet">Close Net</button>
+                  <button class="btn btn-danger btn-sm" id="btnDeleteNet" title="Permanently delete an aborted or test net session">Delete Net</button>
                   <button class="btn btn-sm" id="btnExportCsv" title="Export net log as CSV">CSV</button>
                   <button class="btn btn-sm" id="btnExportAdif" title="Export net log as ADIF 3.1.4 (.adi)">ADIF</button>
                   <button class="btn btn-sm" id="btnExportIcs214" title="Print FEMA ICS-214 Activity Log">ICS-214</button>
@@ -1465,10 +1466,33 @@
               </select>
             </div>
             <div class="field">
-              <label for="netFormNcs">Primary NCS Callsign</label>
-              <input type="text" id="netFormNcs" class="input mono" style="text-transform:uppercase;" placeholder="W5CDN" />
+              <label for="netFormNcs">
+                <span>Primary NCS Callsign</span>
+                <span class="lookup-status" id="netFormNcsLookupStatus"></span>
+              </label>
+              <div class="callsign-input-wrap">
+                <input type="text" id="netFormNcs" class="input mono" style="text-transform:uppercase;" placeholder="W5CDN" />
+                <button type="button" class="btn btn-sm" id="btnNetFormNcsLookup" title="Look up NCS name and location">🔍</button>
+              </div>
             </div>
           </div>
+
+          <div class="form-grid-3">
+            <div class="field">
+              <label for="netFormNcsName">Primary NCS Name</label>
+              <input type="text" id="netFormNcsName" class="input" placeholder="Auto from lookup / roster" />
+            </div>
+            <div class="field">
+              <label for="netFormNcsQth">NCS QTH / Location</label>
+              <input type="text" id="netFormNcsQth" class="input" placeholder="City, ST" />
+            </div>
+            <div class="field">
+              <label for="netFormNcsGrid">NCS Grid</label>
+              <input type="text" id="netFormNcsGrid" class="input mono" style="text-transform:uppercase;" placeholder="EM22" />
+            </div>
+          </div>
+          <input type="hidden" id="netFormNcsCounty" />
+          <input type="hidden" id="netFormNcsState" />
 
           <div class="field">
             <label for="netFormSecondaryNcs" style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
@@ -1515,9 +1539,12 @@
             <textarea id="netFormNotes" class="textarea" rows="3" spellcheck="true" placeholder="Backup frequency, NWS office liaison, announcements..."></textarea>
           </div>
         </div>
-        <div class="modal-footer">
-          <button type="button" class="btn" data-close-modal="netModalBackdrop">Cancel</button>
-          <button type="submit" class="btn btn-primary" id="netFormSubmitBtn">Start Net</button>
+        <div class="modal-footer" style="justify-content:space-between; flex-wrap:wrap; gap:8px;">
+          <button type="button" class="btn btn-danger btn-sm hidden" id="btnNetFormDelete" title="Permanently delete this net session">Delete Net</button>
+          <div style="display:flex; gap:8px; margin-left:auto;">
+            <button type="button" class="btn" data-close-modal="netModalBackdrop">Cancel</button>
+            <button type="submit" class="btn btn-primary" id="netFormSubmitBtn">Start Net</button>
+          </div>
         </div>
       </form>
     </div>
@@ -1807,9 +1834,31 @@
             Transfer net control to a relief operator. A timestamped handoff record will be added to Net Notes and the NCS log.
           </div>
           <div class="field">
-            <label for="handoffNewNcs">Relief NCS Callsign *</label>
-            <input type="text" id="handoffNewNcs" class="input callsign-input" required placeholder="e.g. K5ABC" />
+            <label for="handoffNewNcs">
+              <span>Relief NCS Callsign *</span>
+              <span class="lookup-status" id="handoffLookupStatus"></span>
+            </label>
+            <div class="callsign-input-wrap">
+              <input type="text" id="handoffNewNcs" class="input callsign-input" required placeholder="e.g. K5ABC" />
+              <button type="button" class="btn btn-sm" id="btnHandoffLookup" title="Look up relief NCS name and location">🔍</button>
+            </div>
           </div>
+          <div class="form-grid-3">
+            <div class="field">
+              <label for="handoffNcsName">Relief NCS Name</label>
+              <input type="text" id="handoffNcsName" class="input" placeholder="Operator name" />
+            </div>
+            <div class="field">
+              <label for="handoffNcsQth">QTH / Location</label>
+              <input type="text" id="handoffNcsQth" class="input" placeholder="City, ST" />
+            </div>
+            <div class="field">
+              <label for="handoffNcsGrid">Grid</label>
+              <input type="text" id="handoffNcsGrid" class="input mono" style="text-transform:uppercase;" placeholder="EM22" />
+            </div>
+          </div>
+          <input type="hidden" id="handoffNcsCounty" />
+          <input type="hidden" id="handoffNcsState" />
           <div class="field">
             <label for="handoffNotes">Handoff Notes (optional)</label>
             <input type="text" id="handoffNotes" class="input" placeholder="e.g. Shift relief at 1800Z, 2 pending radiograms" />
@@ -1820,6 +1869,29 @@
           <button type="submit" class="btn btn-primary">Confirm Handoff</button>
         </div>
       </form>
+    </div>
+  </div>
+
+  <!-- Modal: Delete Aborted / Selected Net Confirmation -->
+  <div class="modal-backdrop hidden" id="deleteNetBackdrop">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="deleteNetTitle">
+      <div class="modal-header">
+        <h2 id="deleteNetTitle" style="color:var(--accent-red-text);">Delete Net Session?</h2>
+        <button type="button" class="btn btn-ghost btn-sm" data-close-modal="deleteNetBackdrop">✕</button>
+      </div>
+      <div class="modal-body">
+        <p style="margin:0; color:var(--text-primary); font-weight:600;" id="deleteNetSummary">
+          Permanently delete this net session?
+        </p>
+        <div class="mono" id="deleteNetMeta" style="font-size:0.84em; color:var(--text-secondary); padding:8px 10px; border-radius:var(--radius-sm); background:var(--bg-input); border:1px solid var(--border-strong);"></div>
+        <p style="margin:0; font-size:0.86em; color:var(--text-secondary);">
+          This permanently removes the net and its check-in log (useful for aborted or test nets). Any formal ARRL Radiograms logged during this session remain archived in NTS History.
+        </p>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn" data-close-modal="deleteNetBackdrop">Cancel</button>
+        <button type="button" class="btn btn-danger" id="btnConfirmDeleteNet">Delete Net Permanently</button>
+      </div>
     </div>
   </div>
 

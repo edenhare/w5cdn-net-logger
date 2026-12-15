@@ -92,6 +92,11 @@ export interface NetRecord {
   mode: string;
   tone_offset: string;
   ncs_call: string;
+  ncs_name: string;
+  ncs_qth: string;
+  ncs_grid: string;
+  ncs_county: string;
+  ncs_state: string;
   secondary_ncs: string;
   started_at: string;
   ended_at: string | null;

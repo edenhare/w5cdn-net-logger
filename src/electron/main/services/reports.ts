@@ -577,12 +577,16 @@ export function buildSummaryExport(
   const statusLabel = net.ended_at ? "CLOSED" : "ACTIVE";
   const durationStr = formatDuration(net.started_at, net.ended_at);
 
+  const ncsLocParts = [net.ncs_qth, net.ncs_grid].filter(Boolean);
+  const ncsDetail = [net.ncs_name, ncsLocParts.join(" / ")].filter(Boolean).join(" — ");
+  const ncsDisplay = ncsDetail ? `${net.ncs_call} (${ncsDetail})` : net.ncs_call;
+
   const lines = [
     `NET REPORT: ${net.name}`,
     "=".repeat(64),
     `Type:        ${net.net_type}`,
     `Status:      ${statusLabel}`,
-    `NCS:         ${net.ncs_call}`,
+    `NCS:         ${ncsDisplay}`,
     ...(net.secondary_ncs ? [`Sec. NCS:    ${net.secondary_ncs}`] : []),
     `Freq / Mode: ${`${net.frequency || "N/A"} ${net.band} ${net.mode}`.trim()}`,
   ];
@@ -648,12 +652,15 @@ export function buildIcs214Text(net: NetRecord, checkins: CheckinRecord[]): stri
   const events = extractStationReportEvents(net, checkins);
   const startUtc = net.started_at || "";
   const endUtc = net.ended_at || "IN PROGRESS";
+  const ncsLocParts = [net.ncs_qth, net.ncs_grid].filter(Boolean);
+  const ncsDetail = [net.ncs_name, ncsLocParts.join(" / ")].filter(Boolean).join(" — ");
+  const ncsDisplay = ncsDetail ? `${net.ncs_call} (${ncsDetail})` : net.ncs_call;
   const lines = [
     "ICS 214 — ACTIVITY LOG",
     "=".repeat(76),
     `1. Incident / Net Name:  ${net.name}`,
     `2. Operational Period:   ${startUtc}  TO  ${endUtc}`,
-    `3. Name / ICS Position:  ${net.ncs_call} — Net Control Station (NCS)`,
+    `3. Name / ICS Position:  ${ncsDisplay} — Net Control Station (NCS)`,
     ...(net.secondary_ncs ? [`   Secondary / Logger:   ${net.secondary_ncs} — Secondary NCS / Logger`] : []),
     `4. Home Agency / Unit:   Amateur Radio (${net.net_type} — ${net.frequency || "N/A"} ${net.mode})`.trim(),
     `   Total Operator-Hours: ${opHours.toFixed(2)} hrs (${checkins.length} check-in(s))`,
@@ -709,6 +716,9 @@ export function buildIcs214Html(net: NetRecord, checkins: CheckinRecord[]): stri
         `<tr><td>${escHtml(ev.time_label)}</td><td>${escHtml(ev.callsign)}</td><td>${escHtml(ev.body_lines.join(" / "))} (${escHtml(ev.location)})</td></tr>`
     )
     .join("");
+  const ncsLocParts = [net.ncs_qth, net.ncs_grid].filter(Boolean);
+  const ncsDetail = [net.ncs_name, ncsLocParts.join(" / ")].filter(Boolean).join(" — ");
+  const ncsDisplay = ncsDetail ? `${net.ncs_call} (${ncsDetail})` : net.ncs_call;
   return `<!DOCTYPE html>
 <html lang="en">
 <head><meta charset="utf-8" /><title>ICS 214 — ${escHtml(net.name)}</title>
@@ -716,7 +726,7 @@ export function buildIcs214Html(net: NetRecord, checkins: CheckinRecord[]): stri
 </head><body>
 <h1>ICS 214 — ACTIVITY LOG</h1>
 <p><strong>1. Incident / Net Name:</strong> ${escHtml(net.name)} &nbsp;|&nbsp; <strong>2. Operational Period:</strong> ${escHtml(net.started_at)} to ${escHtml(net.ended_at || "IN PROGRESS")}</p>
-<p><strong>3. NCS:</strong> ${escHtml(net.ncs_call)}${net.secondary_ncs ? ` &nbsp;|&nbsp; <strong>Secondary NCS:</strong> ${escHtml(net.secondary_ncs)}` : ""} &nbsp;|&nbsp; <strong>Operator-Hours:</strong> ${opHours.toFixed(2)} hrs</p>
+<p><strong>3. NCS:</strong> ${escHtml(ncsDisplay)}${net.secondary_ncs ? ` &nbsp;|&nbsp; <strong>Secondary NCS:</strong> ${escHtml(net.secondary_ncs)}` : ""} &nbsp;|&nbsp; <strong>Operator-Hours:</strong> ${opHours.toFixed(2)} hrs</p>
 <h2>6. Resources Assigned</h2>
 <table><thead><tr><th>Callsign</th><th>Name</th><th>QTH</th><th>Status</th><th>Spotter ID</th><th>RACES ID</th><th>In &rarr; Out UTC</th></tr></thead><tbody>${resourceRows}</tbody></table>
 <h2>7. Activity Log</h2>
