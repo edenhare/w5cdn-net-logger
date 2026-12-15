@@ -198,6 +198,8 @@
         roster: [],
         rollCalled: new Map(),
         rollRoundByNet: new Map(),
+        handoffShareData: null,
+        handoffImportPreview: null,
         updateInfo: null,
       };
 
@@ -4803,12 +4805,501 @@
         $("handoffNcsState").value = "";
         $("handoffLookupStatus").textContent = "";
         $("handoffNotes").value = "";
+        $("handoffDeliveryPath").value = "none";
+        $("handoffDeliveryDest").value = "";
+        $("handoffDeliveryDest").dataset.userEdited = "";
+        syncHandoffModalDeliveryUi();
         $("ncsHandoffBackdrop").classList.remove("hidden");
         if (sec) {
           lookupNcsFields(sec, HANDOFF_NCS_FIELDS, { onlyIfBlank: false });
         }
         $("handoffNewNcs").focus();
         if (sec) $("handoffNewNcs").select();
+      }
+
+      /**
+       * Collects the active net's roll-call round and called callsigns for handoff export.
+       */
+      function getActiveRollCallPayload(net) {
+        if (!net) return { roll_round: 1, roll_called_calls: [] };
+        const round = state.rollRoundByNet.get(net.id) || 1;
+        const calledIds = state.rollCalled.get(net.id) || new Set();
+        const calledCalls = [];
+        for (const ci of net.checkins || []) {
+          if (calledIds.has(ci.id) && ci.callsign) {
+            calledCalls.push(String(ci.callsign).trim().toUpperCase());
+          }
+        }
+        return {
+          roll_round: round,
+          roll_called_calls: [...new Set(calledCalls)],
+        };
+      }
+
+      /**
+       * Suggests a relief NCS destination address for Winlink or Packet BBS when a callsign is known.
+       */
+      function suggestHandoffDestination(pathVal, reliefCall) {
+        const clean = String(reliefCall || "").trim().toUpperCase();
+        if (!clean) return "";
+        if (pathVal === "winlink") return clean.includes("@") ? clean : `${clean}@winlink.org`;
+        if (pathVal === "packet") return clean;
+        return "";
+      }
+
+      /**
+       * Formats byte counts into readable B / KB labels for handoff size badges.
+       */
+      function formatHandoffBytes(bytes) {
+        const n = Number(bytes || 0);
+        if (n < 1024) return `${n} B`;
+        return `${(n / 1024).toFixed(1)} KB`;
+      }
+
+      /**
+       * Updates the delivery destination input and hint inside the NCS Handoff modal.
+       */
+      function syncHandoffModalDeliveryUi() {
+        const pathVal = $("handoffDeliveryPath").value || "none";
+        const destWrap = $("handoffDeliveryDestWrap");
+        const destLabel = $("handoffDeliveryDestLabel");
+        const destInput = $("handoffDeliveryDest");
+        const hintEl = $("handoffDeliveryHint");
+        const reliefCall = $("handoffNewNcs").value.trim().toUpperCase();
+
+        const needsDest = pathVal === "email" || pathVal === "winlink" || pathVal === "packet";
+        destWrap.classList.toggle("hidden", !needsDest);
+
+        if (pathVal === "email") {
+          destLabel.textContent = "Relief NCS Email Address";
+          destInput.placeholder = "e.g. relief.ncs@example.com";
+          if (!destInput.dataset.userEdited) destInput.value = "";
+          hintEl.textContent = "After handoff, opens the Share Handoff modal ready to launch an email draft with the briefing + import block.";
+        } else if (pathVal === "winlink") {
+          destLabel.textContent = "Relief NCS Winlink Address";
+          destInput.placeholder = "e.g. K5ABC@winlink.org";
+          if (!destInput.dataset.userEdited) {
+            destInput.value = suggestHandoffDestination("winlink", reliefCall);
+          }
+          hintEl.textContent = "After handoff, opens the Share Handoff modal ready to push via your configured Winlink transport or Outbox.";
+        } else if (pathVal === "packet") {
+          destLabel.textContent = "Relief NCS Packet BBS Callsign / Address";
+          destInput.placeholder = "e.g. K5ABC or K5ABC@W5CDN";
+          if (!destInput.dataset.userEdited) {
+            destInput.value = suggestHandoffDestination("packet", reliefCall);
+          }
+          hintEl.textContent = "After handoff, opens the Share Handoff modal ready to push via your configured Packet BBS or Outbox.";
+        } else if (pathVal === "file") {
+          hintEl.textContent = "After handoff, lets you save a portable .w5net.json file for USB, LAN share, or email attachment.";
+        } else if (pathVal === "copy") {
+          hintEl.textContent = "After handoff, opens the briefing + compact W5CDN Net Logger import block ready to copy into chat, email, or Winlink Express.";
+        } else if (pathVal === "copy_briefing") {
+          hintEl.textContent = "After handoff, prepares a clean plain-text NCS briefing (without the import block) for operators on paper or other loggers.";
+        } else {
+          hintEl.textContent = "Local handoff only. You can also click Share Handoff in the net toolbar anytime.";
+        }
+      }
+
+      /**
+       * Synchronizes delivery-path fields, size badge, and primary action button inside the Share Handoff modal.
+       */
+      function syncShareHandoffUi(opts = {}) {
+        const data = state.handoffShareData;
+        const pathVal = $("shareHandoffPath").value || "file";
+        const includeBlock = $("shareHandoffIncludeBlock").checked;
+        const destWrap = $("shareHandoffDestWrap");
+        const destLabel = $("shareHandoffDestLabel");
+        const destInput = $("shareHandoffDest");
+        const hintEl = $("shareHandoffDestHint");
+        const prefsBtn = $("btnShareHandoffPrefs");
+        const sendBtn = $("btnShareHandoffSend");
+        const textEl = $("shareHandoffText");
+        const dr = state.prefs.digital_routing || {};
+
+        if (opts.resetText && data) {
+          textEl.value = includeBlock ? data.combined_text : data.briefing_text;
+        }
+
+        const byteLen = pathVal === "file" && data
+          ? new Blob([data.json_text]).size
+          : new Blob([textEl.value || ""]).size;
+        const suffix = pathVal === "file" ? " (.w5net.json)" : (includeBlock ? " (briefing + block)" : " (briefing only)");
+        $("shareHandoffSizeBadge").textContent = `${formatHandoffBytes(byteLen)}${suffix}`;
+
+        const needsDest = pathVal === "email" || pathVal === "winlink" || pathVal === "packet";
+        destWrap.classList.toggle("hidden", !needsDest);
+
+        const reliefCall = (state.activeNet?.ncs_call || "").trim().toUpperCase();
+        if (pathVal === "file") {
+          hintEl.textContent = "Saves a complete .w5net.json handoff snapshot containing check-ins, radiograms, session notes, and roll-call progress.";
+          prefsBtn.classList.add("hidden");
+          sendBtn.textContent = "Save .w5net.json File";
+        } else if (pathVal === "copy") {
+          hintEl.textContent = includeBlock
+            ? "Copies the human-readable briefing plus the compact W5CDN Net Logger import block to your clipboard."
+            : "Copies the plain-text NCS Handoff Briefing to your clipboard (ideal for non-Net-Logger operators).";
+          prefsBtn.classList.add("hidden");
+          sendBtn.textContent = "Copy to Clipboard";
+        } else if (pathVal === "email") {
+          destLabel.textContent = "Relief NCS Email Address";
+          destInput.placeholder = "e.g. relief.ncs@example.com";
+          hintEl.textContent = "Opens your default email client addressed to the relief NCS. Long messages are also copied to your clipboard.";
+          prefsBtn.classList.add("hidden");
+          sendBtn.textContent = "Open Email Draft";
+        } else if (pathVal === "winlink") {
+          destLabel.textContent = "Relief NCS Winlink Address";
+          destInput.placeholder = "e.g. K5ABC@winlink.org";
+          if (!destInput.value.trim() && reliefCall) {
+            destInput.value = suggestHandoffDestination("winlink", reliefCall);
+          }
+          if (dr.winlink_target_configured) {
+            hintEl.textContent = "Ready to push directly via your configured Winlink transport (Pat / Winlink Outbox / LinBPQ).";
+            prefsBtn.classList.add("hidden");
+          } else {
+            hintEl.textContent = "Winlink transport is not configured yet — configure it in Preferences, or use Copy to Clipboard to paste into Winlink Express.";
+            prefsBtn.classList.remove("hidden");
+          }
+          sendBtn.textContent = "Push via Winlink";
+        } else if (pathVal === "packet") {
+          destLabel.textContent = "Relief NCS Packet BBS Callsign / Address";
+          destInput.placeholder = "e.g. K5ABC or K5ABC@W5CDN";
+          if (!destInput.value.trim() && reliefCall) {
+            destInput.value = suggestHandoffDestination("packet", reliefCall);
+          }
+          if (dr.packet_target_configured) {
+            hintEl.textContent = "Ready to push directly via your configured Packet BBS transport (LinBPQ / KISS / Outbox).";
+            prefsBtn.classList.add("hidden");
+          } else {
+            hintEl.textContent = "Packet BBS transport is not configured yet — configure it in Preferences, or use Copy to Clipboard.";
+            prefsBtn.classList.remove("hidden");
+          }
+          sendBtn.textContent = "Push via Packet BBS";
+        }
+      }
+
+      /**
+       * Builds the handoff package for the active net and opens the Share Handoff modal.
+       */
+      async function openShareHandoffModal(opts = {}) {
+        if (!state.activeNet) return;
+        const net = state.activeNet;
+        try {
+          const rollPayload = getActiveRollCallPayload(net);
+          const data = await api(`/api/nets/${net.id}/handoff-package`, {
+            method: "POST",
+            body: JSON.stringify(rollPayload),
+          });
+          state.handoffShareData = data;
+          const pkg = data.package;
+          $("shareHandoffTitle").textContent = `Share Net Handoff — ${net.name}`;
+          $("shareHandoffMeta").innerHTML = `
+            <div>
+              <strong>${escHtml(pkg.net.name)}</strong>
+              <span class="mono" style="margin-left:8px; color:var(--text-secondary);">
+                NCS: ${escHtml(pkg.net.ncs_call)}${pkg.net.secondary_ncs ? ` • Sec: ${escHtml(pkg.net.secondary_ncs)}` : ""}
+              </span>
+            </div>
+            <div class="mono" style="font-size:0.84em; color:var(--text-secondary);">
+              ${pkg.checkins.length} check-in${pkg.checkins.length === 1 ? "" : "s"} • ${pkg.radiograms.length} radiogram${pkg.radiograms.length === 1 ? "" : "s"} • Roll-Call Rd ${pkg.roll_call.round} (${pkg.roll_call.called_callsigns.length} called)
+            </div>
+          `;
+
+          const initialPath = opts.initialPath && ["file", "copy", "email", "winlink", "packet"].includes(opts.initialPath)
+            ? opts.initialPath
+            : "file";
+          $("shareHandoffPath").value = initialPath;
+          $("shareHandoffIncludeBlock").checked = opts.includeBlock !== false;
+          const suggested = opts.initialDest !== undefined
+            ? String(opts.initialDest || "")
+            : suggestHandoffDestination(initialPath, net.ncs_call);
+          $("shareHandoffDest").value = suggested;
+          const banner = $("shareHandoffBanner");
+          banner.className = "qrz-test-banner hidden";
+          banner.textContent = "";
+
+          syncShareHandoffUi({ resetText: true });
+          $("shareHandoffBackdrop").classList.remove("hidden");
+        } catch (err) {
+          toast(`Could not prepare handoff package: ${err.message}`, "error");
+        }
+      }
+
+      /**
+       * Executes the selected (or quick-button) handoff delivery action.
+       */
+      async function executeShareHandoffAction(explicitAction = null) {
+        if (!state.activeNet || !state.handoffShareData) return;
+        const net = state.activeNet;
+        const data = state.handoffShareData;
+        const action = explicitAction || $("shareHandoffPath").value || "file";
+        const banner = $("shareHandoffBanner");
+        const bodyText = $("shareHandoffText").value;
+        const datePart = (net.started_at || "").slice(0, 10);
+        const subject = `NCS Handoff: ${net.name}${datePart ? ` (${datePart})` : ""}`;
+
+        if (action === "file") {
+          try {
+            await saveTextContent(data.filename, data.json_text, "json");
+            banner.className = "qrz-test-banner ok";
+            banner.textContent = `Saved handoff package ${data.filename}`;
+            banner.classList.remove("hidden");
+          } catch (err) {
+            toast(`Save failed: ${err.message}`, "error");
+          }
+          return;
+        }
+
+        if (action === "copy") {
+          try {
+            await navigator.clipboard.writeText(bodyText);
+            banner.className = "qrz-test-banner ok";
+            banner.textContent = "Handoff text copied to clipboard — ready to paste into chat, email, or Winlink Express.";
+            banner.classList.remove("hidden");
+            toast("Handoff text copied to clipboard", "success");
+          } catch {
+            $("shareHandoffText").select();
+            toast("Select and press Ctrl+C to copy handoff text", "error");
+          }
+          return;
+        }
+
+        if (action === "email") {
+          const toAddr = $("shareHandoffDest").value.trim();
+          const toEncoded = toAddr ? encodeURIComponent(toAddr) : "";
+          if (bodyText.length > 1800) {
+            try {
+              await navigator.clipboard.writeText(bodyText);
+            } catch {
+              // ignore clipboard restriction
+            }
+            const shortBody = `${bodyText.slice(0, 1500)}\n\n[Full handoff briefing + import block copied to clipboard — press Ctrl+V to paste complete message]`;
+            window.location.href = `mailto:${toEncoded}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(shortBody)}`;
+            banner.className = "qrz-test-banner ok";
+            banner.textContent = "Email draft launched and full handoff text copied to clipboard (press Ctrl+V if your mail client truncated it).";
+            banner.classList.remove("hidden");
+            toast("Full handoff copied to clipboard for email", "success");
+          } else {
+            window.location.href = `mailto:${toEncoded}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(bodyText)}`;
+            banner.className = "qrz-test-banner ok";
+            banner.textContent = toAddr ? `Email draft opened for ${toAddr}.` : "Email draft opened.";
+            banner.classList.remove("hidden");
+          }
+          return;
+        }
+
+        if (action === "winlink" || action === "packet") {
+          const dest = $("shareHandoffDest").value.trim();
+          if (!dest) {
+            banner.className = "qrz-test-banner fail";
+            banner.textContent = action === "packet"
+              ? "Enter the Relief NCS Packet BBS callsign or address first."
+              : "Enter the Relief NCS Winlink address first.";
+            banner.classList.remove("hidden");
+            $("shareHandoffDest").focus();
+            return;
+          }
+          const btn = $("btnShareHandoffSend");
+          const origLabel = btn.textContent;
+          btn.disabled = true;
+          btn.textContent = "Sending...";
+          banner.className = "qrz-test-banner";
+          banner.textContent = `Sending handoff via ${action === "winlink" ? "Winlink" : "Packet BBS"} to ${dest}...`;
+          banner.classList.remove("hidden");
+          try {
+            const rollPayload = getActiveRollCallPayload(net);
+            const res = await api(`/api/nets/${net.id}/push-handoff`, {
+              method: "POST",
+              body: JSON.stringify({
+                mode: action,
+                to_address: dest,
+                subject,
+                include_block: $("shareHandoffIncludeBlock").checked,
+                body: bodyText,
+                ...rollPayload,
+              }),
+            });
+            banner.className = `qrz-test-banner ${res.ok ? "ok" : "fail"}`;
+            banner.textContent = res.message || (res.ok ? "Handoff sent." : "Handoff push failed.");
+            banner.classList.remove("hidden");
+            toast(res.message || (res.ok ? "Handoff sent" : "Handoff push failed"), res.ok ? "success" : "error");
+          } catch (err) {
+            banner.className = "qrz-test-banner fail";
+            banner.textContent = `Send failed: ${err.message}`;
+            banner.classList.remove("hidden");
+            toast(`Handoff send failed: ${err.message}`, "error");
+          } finally {
+            btn.disabled = false;
+            btn.textContent = origLabel;
+          }
+        }
+      }
+
+      /**
+       * Opens the Import Net Handoff modal for a relief NCS (or returning primary NCS).
+       */
+      function openImportHandoffModal() {
+        state.handoffImportPreview = null;
+        $("importHandoffInput").value = "";
+        $("importHandoffFile").value = "";
+        $("importHandoffBanner").className = "qrz-test-banner hidden";
+        $("importHandoffBanner").textContent = "";
+        $("importHandoffPreview").classList.add("hidden");
+        $("importHandoffMatchBox").classList.add("hidden");
+        $("importModeUpdate").checked = true;
+        $("btnConfirmImportHandoff").disabled = true;
+        $("btnConfirmImportHandoff").textContent = "Import Net";
+        $("importHandoffBackdrop").classList.remove("hidden");
+        $("importHandoffInput").focus();
+      }
+
+      /**
+       * Updates the Confirm Import button label based on whether an existing net will be updated or copied.
+       */
+      function syncImportModeButtonLabel() {
+        const prev = state.handoffImportPreview;
+        const btn = $("btnConfirmImportHandoff");
+        if (!prev) {
+          btn.textContent = "Import Net";
+          return;
+        }
+        if (prev.existing_match) {
+          btn.textContent = $("importModeUpdate").checked ? "Update Existing Net" : "Import as New Net";
+        } else {
+          btn.textContent = "Import Net";
+        }
+      }
+
+      /**
+       * Validates pasted text or loaded file contents and displays an import preview (including UUID match detection).
+       */
+      async function previewImportHandoff() {
+        const raw = $("importHandoffInput").value.trim();
+        const banner = $("importHandoffBanner");
+        const previewEl = $("importHandoffPreview");
+        const matchBox = $("importHandoffMatchBox");
+        const btn = $("btnConfirmImportHandoff");
+
+        if (!raw) {
+          state.handoffImportPreview = null;
+          previewEl.classList.add("hidden");
+          btn.disabled = true;
+          banner.className = "qrz-test-banner fail";
+          banner.textContent = "Paste a handoff message/block or choose a .w5net.json file first.";
+          banner.classList.remove("hidden");
+          return;
+        }
+
+        try {
+          const res = await api("/api/nets/handoff-import/preview", {
+            method: "POST",
+            body: JSON.stringify({ payload: raw }),
+          });
+          state.handoffImportPreview = res;
+          const pkg = res.package;
+          const freqLine = [pkg.net.frequency, pkg.net.band, pkg.net.mode].filter(Boolean).join(" ") || "Unspecified";
+
+          banner.className = "qrz-test-banner ok";
+          banner.textContent = `Valid W5CDN Net Handoff (${res.source_format === "block" ? "compressed transfer block" : ".w5net.json file"}) — prepared by ${pkg.exported_by} at ${pkg.exported_at.replace("T", " ")}.`;
+          banner.classList.remove("hidden");
+
+          $("importHandoffSummary").innerHTML = `
+            <div style="font-weight:700; font-size:1em;">
+              ${escHtml(pkg.net.name)}
+              <span class="pill pill-type" style="margin-left:6px;">${escHtml(pkg.net.net_type)}</span>
+              <span class="net-state-badge ${pkg.net.ended_at ? "closed" : "open"}" style="margin-left:4px;">${pkg.net.ended_at ? "CLOSED" : "OPEN"}</span>
+            </div>
+            <div class="mono" style="font-size:0.84em; color:var(--text-secondary);">
+              NCS: ${escHtml(pkg.net.ncs_call)}${pkg.net.secondary_ncs ? ` • Sec NCS: ${escHtml(pkg.net.secondary_ncs)}` : ""} • ${escHtml(freqLine)}
+            </div>
+            <div class="mono" style="font-size:0.84em; color:var(--text-secondary);">
+              ${pkg.checkins.length} check-in${pkg.checkins.length === 1 ? "" : "s"} • ${pkg.radiograms.length} radiogram${pkg.radiograms.length === 1 ? "" : "s"} • Roll-Call Rd ${pkg.roll_call.round} (${pkg.roll_call.called_callsigns.length} called)
+            </div>
+          `;
+
+          if (res.existing_match) {
+            const m = res.existing_match;
+            $("importHandoffMatchText").textContent =
+              `Matching local net found: "${m.name}" (NCS: ${m.ncs_call}, ${m.checkin_count} check-ins, ${m.radiogram_count} radiograms). How should this handoff be imported?`;
+            $("importModeUpdate").checked = true;
+            matchBox.classList.remove("hidden");
+          } else {
+            matchBox.classList.add("hidden");
+          }
+
+          previewEl.classList.remove("hidden");
+          btn.disabled = false;
+          syncImportModeButtonLabel();
+        } catch (err) {
+          state.handoffImportPreview = null;
+          previewEl.classList.add("hidden");
+          matchBox.classList.add("hidden");
+          btn.disabled = true;
+          banner.className = "qrz-test-banner fail";
+          banner.textContent = err.message || "Could not parse handoff payload.";
+          banner.classList.remove("hidden");
+        }
+      }
+
+      /**
+       * Imports the validated handoff package into the database and restores roll-call progress.
+       */
+      async function confirmImportHandoff() {
+        const raw = $("importHandoffInput").value.trim();
+        const prev = state.handoffImportPreview;
+        if (!raw || !prev) return;
+        const mode = prev.existing_match
+          ? ($("importModeNew").checked ? "new" : "update")
+          : "new";
+        const btn = $("btnConfirmImportHandoff");
+        btn.disabled = true;
+        try {
+          const res = await api("/api/nets/handoff-import", {
+            method: "POST",
+            body: JSON.stringify({ payload: raw, mode }),
+          });
+          const importedNet = res.net;
+          if (importedNet && res.roll_call) {
+            state.rollRoundByNet.set(importedNet.id, Math.max(1, Number(res.roll_call.round || 1)));
+            const calledSet = new Set(
+              (res.roll_call.called_callsigns || []).map((c) => String(c || "").trim().toUpperCase())
+            );
+            const calledIds = new Set();
+            for (const ci of importedNet.checkins || []) {
+              if (calledSet.has(String(ci.callsign || "").trim().toUpperCase())) {
+                calledIds.add(ci.id);
+              }
+            }
+            state.rollCalled.set(importedNet.id, calledIds);
+          }
+
+          $("importHandoffBackdrop").classList.add("hidden");
+          state.handoffImportPreview = null;
+          await loadNets(importedNet.id);
+          renderScriptReader();
+          if (state.prefs.panel_layout?.radiograms?.visible) {
+            await syncRadiogramsPanel();
+          }
+
+          if (res.action === "updated") {
+            toast(
+              `Updated "${importedNet.name}" (+${res.imported_checkins} new, ${res.updated_checkins} updated check-ins)`,
+              "success"
+            );
+          } else {
+            toast(
+              `Imported handoff "${importedNet.name}" (${res.imported_checkins} check-ins, ${res.imported_radiograms} radiograms)`,
+              "success"
+            );
+          }
+        } catch (err) {
+          const banner = $("importHandoffBanner");
+          banner.className = "qrz-test-banner fail";
+          banner.textContent = `Import failed: ${err.message}`;
+          banner.classList.remove("hidden");
+          toast(`Import failed: ${err.message}`, "error");
+        } finally {
+          btn.disabled = false;
+        }
       }
 
       /**
@@ -5475,6 +5966,7 @@
           "prefsModalBackdrop", "openNetWarnBackdrop", "netModalBackdrop", "editCheckinBackdrop",
           "quickNoteBackdrop", "radiogramViewBackdrop", "radiogramEditorBackdrop", "monthlyReportBackdrop",
           "panelsModalBackdrop", "netReportBackdrop", "nwsReportBackdrop", "ncsHandoffBackdrop",
+          "shareHandoffBackdrop", "importHandoffBackdrop",
           "deleteNetBackdrop", "digitalSendBackdrop", "shortcutsBackdrop",
         ].forEach((id) => $(id).classList.add("hidden"));
       }
@@ -5487,6 +5979,7 @@
           "prefsModalBackdrop", "openNetWarnBackdrop", "netModalBackdrop", "editCheckinBackdrop",
           "quickNoteBackdrop", "radiogramViewBackdrop", "radiogramEditorBackdrop", "monthlyReportBackdrop",
           "panelsModalBackdrop", "netReportBackdrop", "nwsReportBackdrop", "ncsHandoffBackdrop",
+          "shareHandoffBackdrop", "importHandoffBackdrop",
           "deleteNetBackdrop", "digitalSendBackdrop", "shortcutsBackdrop",
         ].some((id) => !$(id).classList.contains("hidden"));
       }
@@ -5536,6 +6029,8 @@
         });
         $("btnNewNet").addEventListener("click", () => requestNewNet());
         $("btnSidebarNewNet").addEventListener("click", () => requestNewNet());
+        $("btnSidebarImportHandoff").addEventListener("click", openImportHandoffModal);
+        $("btnEmptyImportHandoff").addEventListener("click", openImportHandoffModal);
         $("btnWarnCancelNewNet").addEventListener("click", () => {
           state.pendingNewNetPreset = null;
           state.pendingCloneNet = null;
@@ -6137,6 +6632,19 @@
 
         $("btnIdTimer").addEventListener("click", () => resetIdTimer(false));
         $("btnNcsHandoff").addEventListener("click", openNcsHandoffModal);
+        $("btnShareHandoff").addEventListener("click", () => openShareHandoffModal());
+        $("handoffDeliveryPath").addEventListener("change", () => {
+          $("handoffDeliveryDest").dataset.userEdited = "";
+          syncHandoffModalDeliveryUi();
+        });
+        $("handoffDeliveryDest").addEventListener("input", () => {
+          $("handoffDeliveryDest").dataset.userEdited = "1";
+        });
+        $("handoffNewNcs").addEventListener("input", () => {
+          if (!$("handoffDeliveryDest").dataset.userEdited) {
+            syncHandoffModalDeliveryUi();
+          }
+        });
         $("btnHandoffLookup").addEventListener("click", () => {
           const call = $("handoffNewNcs").value.trim().toUpperCase();
           if (call) lookupNcsFields(call, HANDOFF_NCS_FIELDS, { onlyIfBlank: false, forceRefresh: true });
@@ -6153,12 +6661,17 @@
             $("handoffNcsState").value = "";
             lookupNcsFields(call, HANDOFF_NCS_FIELDS, { onlyIfBlank: true });
           }
+          if (!$("handoffDeliveryDest").dataset.userEdited) {
+            syncHandoffModalDeliveryUi();
+          }
         });
         $("ncsHandoffForm").addEventListener("submit", async (e) => {
           e.preventDefault();
           if (!state.activeNet) return;
           const newNcs = $("handoffNewNcs").value.trim().toUpperCase();
           if (!newNcs) return;
+          const deliveryPath = $("handoffDeliveryPath").value || "none";
+          const deliveryDest = $("handoffDeliveryDest").value.trim();
           const prev = ($("handoffNewNcs").dataset.lastHandoffCall || "").trim().toUpperCase();
           if (newNcs !== prev && !$("handoffNcsName").value.trim() && !$("handoffNcsQth").value.trim()) {
             await lookupNcsFields(newNcs, HANDOFF_NCS_FIELDS, { onlyIfBlank: true });
@@ -6181,10 +6694,54 @@
             renderScriptReader();
             resetIdTimer(true);
             toast(`Net Control handed off to ${newNcs}`, "success");
+            if (deliveryPath !== "none") {
+              await openShareHandoffModal({
+                initialPath: deliveryPath === "copy_briefing" ? "copy" : deliveryPath,
+                includeBlock: deliveryPath !== "copy_briefing",
+                initialDest: deliveryDest,
+              });
+            }
           } catch (err) {
             toast(`Handoff failed: ${err.message}`, "error");
           }
         });
+
+        $("shareHandoffPath").addEventListener("change", () => syncShareHandoffUi({ resetText: false }));
+        $("shareHandoffIncludeBlock").addEventListener("change", () => syncShareHandoffUi({ resetText: true }));
+        $("shareHandoffText").addEventListener("input", () => syncShareHandoffUi({ resetText: false }));
+        $("btnShareHandoffPrefs").addEventListener("click", () => {
+          $("shareHandoffBackdrop").classList.add("hidden");
+          openPreferencesModal("digital");
+        });
+        $("btnShareHandoffSend").addEventListener("click", () => executeShareHandoffAction(null));
+        $("btnShareHandoffCopyQuick").addEventListener("click", () => executeShareHandoffAction("copy"));
+        $("btnShareHandoffSaveQuick").addEventListener("click", () => executeShareHandoffAction("file"));
+
+        $("btnImportHandoffFile").addEventListener("click", () => $("importHandoffFile").click());
+        $("importHandoffFile").addEventListener("change", async () => {
+          const file = $("importHandoffFile").files?.[0];
+          if (!file) return;
+          try {
+            const text = await file.text();
+            $("importHandoffInput").value = text;
+            await previewImportHandoff();
+          } catch (err) {
+            toast(`Could not read file: ${err.message}`, "error");
+          } finally {
+            $("importHandoffFile").value = "";
+          }
+        });
+        $("btnPreviewHandoff").addEventListener("click", previewImportHandoff);
+        $("importHandoffInput").addEventListener("input", () => {
+          state.handoffImportPreview = null;
+          $("btnConfirmImportHandoff").disabled = true;
+          $("btnConfirmImportHandoff").textContent = "Import Net";
+          $("importHandoffPreview").classList.add("hidden");
+          $("importHandoffBanner").classList.add("hidden");
+        });
+        $("importModeUpdate").addEventListener("change", syncImportModeButtonLabel);
+        $("importModeNew").addEventListener("change", syncImportModeButtonLabel);
+        $("btnConfirmImportHandoff").addEventListener("click", confirmImportHandoff);
         $("btnCloneNet").addEventListener("click", () => {
           if (state.activeNet) cloneNetSession(state.activeNet.id);
         });

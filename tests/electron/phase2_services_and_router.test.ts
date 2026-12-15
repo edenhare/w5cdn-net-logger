@@ -1087,4 +1087,238 @@ describe("Electron Phase 2 Full Router & Services Parity", () => {
     expect((customNetRes.body as { net_type: string; band: string }).net_type).toBe("CERT Net");
     expect((customNetRes.body as { net_type: string; band: string }).band).toBe("70cm");
   });
+
+  it("exports, previews, transfers via digital outbox, and imports/merges NCS handoff packages with net_uuid", async () => {
+    const outboxDir = path.join(tmpDir, "handoff-outbox");
+    fs.mkdirSync(outboxDir, { recursive: true });
+    const r = new ApiRouter(db, { env: { OPERATOR_CALL: "W5CDN" } });
+
+    // Configure Winlink Outbox transport for push-handoff test
+    await r.dispatch({
+      method: "PUT",
+      path: "/api/preferences",
+      body: {
+        digital_routing: {
+          winlink_push_method: "outbox",
+          outbox_dir: outboxDir,
+        },
+      },
+    });
+
+    // 1. Create net with check-ins and a radiogram
+    const netRes = await r.dispatch({
+      method: "POST",
+      path: "/api/nets",
+      body: {
+        name: "East Texas ARES Activation",
+        net_type: "ARES / RACES",
+        frequency: "146.940",
+        mode: "FM",
+        ncs_call: "W5CDN",
+        ncs_name: "Eden",
+        ncs_qth: "Tyler, TX",
+        notes: "Activation started at 1700Z",
+      },
+    });
+    expect(netRes.status).toBe(201);
+    const net = netRes.body as { id: number; net_uuid: string; checkins: Array<{ callsign: string }> };
+    expect(net.net_uuid).toMatch(/^[A-Za-z0-9-]{8,64}$/);
+
+    await r.dispatch({
+      method: "POST",
+      path: `/api/nets/${net.id}/checkins`,
+      body: { callsign: "K5REL", name: "Riley", qth: "Mineola, TX", has_traffic: true, comments: "Ready for relief shift" },
+    });
+    await r.dispatch({
+      method: "POST",
+      path: `/api/radiograms`,
+      body: {
+        net_id: net.id,
+        msg_number: "42",
+        precedence: "P",
+        station_of_origin: "W5CDN",
+        place_of_origin: "TYLER TX",
+        to_name: "SMITH COUNTY EOC",
+        to_city_state_zip: "TYLER TX 75702",
+        message_text: "SHELTER OPEN AT CIVIC CENTER",
+      },
+    });
+
+    // Perform NCS handoff to K5REL
+    await r.dispatch({
+      method: "POST",
+      path: `/api/nets/${net.id}/handoff`,
+      body: {
+        new_ncs_call: "K5REL",
+        ncs_name: "Riley",
+        ncs_qth: "Mineola, TX",
+        notes: "1800Z shift relief",
+      },
+    });
+
+    // 2. Build handoff package including roll-call progress
+    const buildRes = await r.dispatch({
+      method: "POST",
+      path: `/api/nets/${net.id}/handoff-package`,
+      body: { roll_round: 2, roll_called_calls: ["W5CDN"] },
+    });
+    expect(buildRes.status).toBe(200);
+    const built = buildRes.body as {
+      package: { net: { net_uuid: string; ncs_call: string }; checkins: unknown[]; radiograms: unknown[]; roll_call: { round: number; called_callsigns: string[] } };
+      briefing_text: string;
+      encoded_block: string;
+      combined_text: string;
+      json_text: string;
+      filename: string;
+    };
+    expect(built.package.net.net_uuid).toBe(net.net_uuid);
+    expect(built.package.net.ncs_call).toBe("K5REL");
+    expect(built.package.roll_call).toEqual({ round: 2, called_callsigns: ["W5CDN"] });
+    expect(built.briefing_text).toContain("NCS HANDOFF BRIEFING");
+    expect(built.briefing_text).toContain("K5REL");
+    expect(built.briefing_text).toContain("NR 42");
+    expect(built.encoded_block).toContain("-----BEGIN W5CDN NET HANDOFF v1-----");
+    expect(built.encoded_block).toContain("-----END W5CDN NET HANDOFF-----");
+    expect(built.filename).toMatch(/\.w5net\.json$/);
+
+    // 3. Push handoff via Winlink outbox to relief NCS chosen at handoff time
+    const missingDestRes = await r.dispatch({
+      method: "POST",
+      path: `/api/nets/${net.id}/push-handoff`,
+      body: { mode: "winlink", to_address: "" },
+    });
+    expect(missingDestRes.status).toBe(200);
+    expect((missingDestRes.body as { ok: boolean }).ok).toBe(false);
+
+    const pushRes = await r.dispatch({
+      method: "POST",
+      path: `/api/nets/${net.id}/push-handoff`,
+      body: {
+        mode: "winlink",
+        to_address: "K5REL@winlink.org",
+        include_block: true,
+        roll_round: 2,
+        roll_called_calls: ["W5CDN"],
+      },
+    });
+    expect(pushRes.status).toBe(200);
+    expect((pushRes.body as { ok: boolean }).ok).toBe(true);
+    const stagedFiles = fs.readdirSync(outboxDir);
+    expect(stagedFiles.length).toBeGreaterThan(0);
+    const stagedText = fs.readFileSync(path.join(outboxDir, stagedFiles[0]), "utf-8");
+    expect(stagedText).toContain("TO: K5REL@WINLINK.ORG");
+    expect(stagedText).toContain("-----BEGIN W5CDN NET HANDOFF v1-----");
+
+    // 4. Corrupted checksum block is rejected with 422
+    const tampered = built.encoded_block.replace(/SHA256:[0-9a-f]+/, "SHA256:0000000000000000");
+    const badPrev = await r.dispatch({
+      method: "POST",
+      path: "/api/nets/handoff-import/preview",
+      body: { payload: tampered },
+    });
+    expect(badPrev.status).toBe(422);
+
+    // 5. Import into a separate Relief NCS database (first-time import preserves net_uuid)
+    const reliefDb = await NetLoggerDb.open(path.join(tmpDir, "relief.db"));
+    try {
+      const reliefRouter = new ApiRouter(reliefDb, { env: { OPERATOR_CALL: "K5REL" } });
+      const wrappedEmail = `Hi Riley,\nHere is the net handoff.\n\n${built.combined_text}\n\n73 de W5CDN`;
+      const prevRelief = await reliefRouter.dispatch({
+        method: "POST",
+        path: "/api/nets/handoff-import/preview",
+        body: { payload: wrappedEmail },
+      });
+      expect(prevRelief.status).toBe(200);
+      const prevReliefBody = prevRelief.body as {
+        valid: boolean;
+        source_format: string;
+        existing_match: unknown;
+      };
+      expect(prevReliefBody.valid).toBe(true);
+      expect(prevReliefBody.source_format).toBe("block");
+      expect(prevReliefBody.existing_match).toBeNull();
+
+      const importRelief = await reliefRouter.dispatch({
+        method: "POST",
+        path: "/api/nets/handoff-import",
+        body: { payload: wrappedEmail, mode: "new" },
+      });
+      expect(importRelief.status).toBe(201);
+      const reliefImported = importRelief.body as {
+        action: string;
+        net: { id: number; net_uuid: string; checkins: Array<{ callsign: string }> };
+        roll_call: { round: number; called_callsigns: string[] };
+        imported_checkins: number;
+        imported_radiograms: number;
+      };
+      expect(reliefImported.action).toBe("created");
+      expect(reliefImported.net.net_uuid).toBe(net.net_uuid);
+      expect(reliefImported.imported_checkins).toBe(2);
+      expect(reliefImported.imported_radiograms).toBe(1);
+      expect(reliefImported.roll_call).toEqual({ round: 2, called_callsigns: ["W5CDN"] });
+
+      // Relief NCS logs a new station during their shift and hands back to W5CDN
+      await reliefRouter.dispatch({
+        method: "POST",
+        path: `/api/nets/${reliefImported.net.id}/checkins`,
+        body: { callsign: "N5LATE", name: "Pat Late", qth: "Canton, TX", comments: "Checked in during Shift B" },
+      });
+      const handBackBuild = await reliefRouter.dispatch({
+        method: "POST",
+        path: `/api/nets/${reliefImported.net.id}/handoff-package`,
+        body: { roll_round: 3, roll_called_calls: ["W5CDN", "K5REL"] },
+      });
+      const handBackJson = (handBackBuild.body as { json_text: string }).json_text;
+
+      // 6. Original NCS previews hand-back -> detects existing_match by net_uuid!
+      const prevBack = await r.dispatch({
+        method: "POST",
+        path: "/api/nets/handoff-import/preview",
+        body: { payload: handBackJson },
+      });
+      expect(prevBack.status).toBe(200);
+      const prevBackBody = prevBack.body as {
+        source_format: string;
+        existing_match: { id: number; net_uuid: string } | null;
+      };
+      expect(prevBackBody.source_format).toBe("json");
+      expect(prevBackBody.existing_match?.id).toBe(net.id);
+
+      // Update existing net in place -> merges N5LATE without duplicating W5CDN/K5REL or radiogram NR 42
+      const updateBack = await r.dispatch({
+        method: "POST",
+        path: "/api/nets/handoff-import",
+        body: { payload: handBackJson, mode: "update" },
+      });
+      expect(updateBack.status).toBe(200);
+      const updatedBody = updateBack.body as {
+        action: string;
+        net: { id: number; checkins: Array<{ callsign: string }>; radiogram_count: number };
+        imported_checkins: number;
+        updated_checkins: number;
+        imported_radiograms: number;
+      };
+      expect(updatedBody.action).toBe("updated");
+      expect(updatedBody.net.id).toBe(net.id);
+      expect(updatedBody.imported_checkins).toBe(1);
+      expect(updatedBody.updated_checkins).toBe(2);
+      expect(updatedBody.imported_radiograms).toBe(0);
+      expect(updatedBody.net.checkins.map((c) => c.callsign).sort()).toEqual(["K5REL", "N5LATE", "W5CDN"]);
+      expect(updatedBody.net.radiogram_count).toBe(1);
+
+      // Importing same handoff explicitly as mode="new" creates a separate copy with a fresh UUID
+      const copyRes = await r.dispatch({
+        method: "POST",
+        path: "/api/nets/handoff-import",
+        body: { payload: handBackJson, mode: "new" },
+      });
+      expect(copyRes.status).toBe(201);
+      const copyBody = copyRes.body as { action: string; net: { id: number; net_uuid: string } };
+      expect(copyBody.action).toBe("created");
+      expect(copyBody.net.id).not.toBe(net.id);
+      expect(copyBody.net.net_uuid).not.toBe(net.net_uuid);
+    } finally {
+      reliefDb.close();
+    }
+  });
 });

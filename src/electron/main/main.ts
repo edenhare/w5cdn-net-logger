@@ -220,6 +220,7 @@ function registerDesktopIpc(): void {
       const filtersByKind: Record<string, Electron.FileFilter[]> = {
         csv: [{ name: "CSV Spreadsheet", extensions: ["csv"] }],
         adi: [{ name: "ADIF Amateur Radio Log", extensions: ["adi", "adif"] }],
+        json: [{ name: "W5CDN Net Handoff Package", extensions: ["json"] }],
         txt: [{ name: "Text File", extensions: ["txt"] }],
       };
       const filters = filtersByKind[args.dialogKind || "txt"] || filtersByKind.txt;

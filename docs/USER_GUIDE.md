@@ -30,6 +30,14 @@ See also: [**System Architecture & Editable draw.io Diagram (`docs/ARCHITECTURE.
   4. **Changing NCS (Handoff or Edit Net):** Click **Handoff** (or **Edit Net**) and enter or look up (`🔍`) the new NCS callsign, name, QTH/location, and grid—Net Logger updates both the net header/reports and the station's check-in row automatically and adds a timestamped `[HH:MMZ] Assumed Net Control Station (NCS)` comment to their check-in.
   5. **Deleting an Aborted Net:** Click **Delete Net** in the active net header (or inside **Edit Net**, or **Delete** on any card in the **Net Sessions** panel) and confirm in the dialog. Check-ins for that net are removed while any ARRL Radiograms stay archived in your shared radiograms folder (and **W5CDN NTS Traffic Manager**).
 
+### How do I share and import net data with a relief NCS during an NCS Handoff?
+- **Outcome:** Transfers the full live net state—check-in log, station comments, session notes, ARRL Radiograms, and current roll-call round/progress—to a relief NCS over whatever path fits the moment (file, clipboard, email, Winlink, or Packet BBS), and safely merges updates back when a shift returns.
+- **How to Achieve It:**
+  1. **Configure Delivery at Handoff Time:** Click **Handoff** in the active net header, enter the relief NCS details, and choose how to send the data under **Send Net Data to Relief NCS** (`Save .w5net.json File`, `Copy Briefing + Import Block`, `Copy Briefing Only`, `Email`, `Winlink`, or `Packet BBS`) along with the relief NCS destination address (or click **Share Handoff** anytime in the net header).
+  2. **Works for Any Relief Operator:** Every message starts with a plain-text **NCS Handoff Briefing** (readable by operators on paper or other loggers) followed by an optional compact `-----BEGIN W5CDN NET HANDOFF v1-----` transfer block for 1-click import into W5CDN Net Logger.
+  3. **Import on the Relief NCS Computer:** Click **Import Handoff** on the welcome screen or inside the **Net Sessions** panel, then choose a `.w5net.json` file or paste any email/Winlink/Packet/chat message containing the handoff block and click **Validate & Preview**.
+  4. **Shift Hand-Back Merge:** Every net carries a stable Net ID (`net_uuid`). When the relief NCS hands the net back, **Import Handoff** detects the matching local net and lets you choose **Update existing net in place** (merging new check-ins, comments, radiograms, and roll-call progress without duplicates) or **Import as a separate new net copy**.
+
 ### How do I check in stations rapidly without taking my hands off the keyboard?
 - **Outcome:** Looks up the operator's callsign (via local roster, shared offline cache, QRZ.com XML, or Callook.info), auto-fills Name, QTH, County/State, Grid, Spotter ID, and RACES ID, logs the check-in, and returns focus to the Callsign box.
 - **How to Achieve It:**

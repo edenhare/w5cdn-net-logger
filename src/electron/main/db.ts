@@ -17,6 +17,7 @@
  * You should have received a copy of the GNU General Public License
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import initSqlJs, { type Database, type SqlValue } from "sql.js";
@@ -30,6 +31,7 @@ export { loadConfigFile };
 const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS nets (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
+    net_uuid TEXT NOT NULL DEFAULT '',
     name TEXT NOT NULL,
     net_type TEXT NOT NULL DEFAULT 'Club VHF/UHF',
     frequency TEXT NOT NULL DEFAULT '',
@@ -211,6 +213,9 @@ export class NetLoggerDb {
     this.db.run(SCHEMA_SQL);
 
     const netCols = this.getTableColumns("nets");
+    if (!netCols.has("net_uuid")) {
+      this.db.run("ALTER TABLE nets ADD COLUMN net_uuid TEXT NOT NULL DEFAULT ''");
+    }
     if (!netCols.has("secondary_ncs")) {
       this.db.run("ALTER TABLE nets ADD COLUMN secondary_ncs TEXT NOT NULL DEFAULT ''");
     }
@@ -229,6 +234,15 @@ export class NetLoggerDb {
     if (!netCols.has("ncs_state")) {
       this.db.run("ALTER TABLE nets ADD COLUMN ncs_state TEXT NOT NULL DEFAULT ''");
     }
+    // Backfill stable net_uuid on legacy nets that do not have one yet
+    const missingUuidRows = this.queryAll<{ id: number }>(
+      "SELECT id FROM nets WHERE net_uuid IS NULL OR net_uuid = ''"
+    );
+    for (const row of missingUuidRows) {
+      this.db.run("UPDATE nets SET net_uuid = ? WHERE id = ?", [crypto.randomUUID(), Number(row.id)]);
+    }
+    this.db.run("CREATE INDEX IF NOT EXISTS idx_nets_uuid ON nets(net_uuid)");
+
     // Backfill NCS name/location on legacy nets from their matching NCS check-in row when blank
     this.db.run(`
       UPDATE nets
@@ -420,6 +434,7 @@ export class NetLoggerDb {
   static mapNet(row: Record<string, unknown>): NetRecord {
     return {
       id: Number(row.id),
+      net_uuid: String(row.net_uuid || ""),
       name: String(row.name || ""),
       net_type: String(row.net_type || "Club VHF/UHF"),
       frequency: String(row.frequency || ""),

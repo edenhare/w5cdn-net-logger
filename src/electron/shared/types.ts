@@ -85,6 +85,7 @@ export type RadiogramStatus =
  */
 export interface NetRecord {
   id: number;
+  net_uuid?: string;
   name: string;
   net_type: string;
   frequency: string;
@@ -368,6 +369,119 @@ export interface MonthlyNetReportPreviewResponse {
   suggested_check_count: number;
   suggested_check_text: string;
   operator_call: string;
+}
+
+export interface HandoffRollCallState {
+  round: number;
+  called_callsigns: string[];
+}
+
+export interface HandoffCheckinSnapshot {
+  callsign: string;
+  name: string;
+  qth: string;
+  grid: string;
+  county: string;
+  state: string;
+  status: CheckinStatus;
+  has_traffic: boolean;
+  signal_report: string;
+  comments: string;
+  spotter_id: string;
+  races_id: string;
+  checked_in_at: string;
+  checked_out_at: string | null;
+  last_heard_at: string;
+}
+
+export interface HandoffRadiogramSnapshot {
+  msg_number: string;
+  precedence: RadiogramPrecedence;
+  hx: string;
+  station_of_origin: string;
+  place_of_origin: string;
+  time_filed: string;
+  date_filed: string;
+  to_name: string;
+  to_address: string;
+  to_city_state_zip: string;
+  to_phone: string;
+  to_email: string;
+  message_text: string;
+  signature: string;
+  status: RadiogramStatus;
+  received_from: string;
+  received_at: string;
+  sent_to: string;
+  sent_at: string;
+  notes: string;
+  created_at: string;
+}
+
+export interface HandoffPackageV1 {
+  schema: "w5cdn-net-handoff/1";
+  exported_at: string;
+  exported_by: string;
+  net: {
+    net_uuid: string;
+    name: string;
+    net_type: string;
+    frequency: string;
+    band: string;
+    mode: string;
+    tone_offset: string;
+    ncs_call: string;
+    ncs_name: string;
+    ncs_qth: string;
+    ncs_grid: string;
+    ncs_county: string;
+    ncs_state: string;
+    secondary_ncs: string;
+    started_at: string;
+    ended_at: string | null;
+    notes: string;
+  };
+  checkins: HandoffCheckinSnapshot[];
+  radiograms: HandoffRadiogramSnapshot[];
+  roll_call: HandoffRollCallState;
+}
+
+export interface HandoffBuildResult {
+  package: HandoffPackageV1;
+  briefing_text: string;
+  encoded_block: string;
+  combined_text: string;
+  json_text: string;
+  briefing_bytes: number;
+  block_bytes: number;
+  combined_bytes: number;
+  filename: string;
+}
+
+export interface HandoffImportPreview {
+  valid: true;
+  source_format: "json" | "block";
+  package: HandoffPackageV1;
+  existing_match: {
+    id: number;
+    net_uuid: string;
+    name: string;
+    net_type: string;
+    ncs_call: string;
+    started_at: string;
+    ended_at: string | null;
+    checkin_count: number;
+    radiogram_count: number;
+  } | null;
+}
+
+export interface HandoffImportResult {
+  action: "created" | "updated";
+  net: NetRecord;
+  roll_call: HandoffRollCallState;
+  imported_checkins: number;
+  updated_checkins: number;
+  imported_radiograms: number;
 }
 
 /**
