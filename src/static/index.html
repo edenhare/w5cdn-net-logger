@@ -88,7 +88,7 @@
       <button type="button" class="btn btn-sm" id="btnRetryBackend">Retry Connection</button>
     </div>
 
-    <!-- Main Workspace: [Left Side Rail] [5-Zone Dockable Stage] + [Left-Rail Net Sessions Drawer] -->
+    <!-- Main Workspace: [Left Side Rail] [5-Zone Dockable Stage] -->
     <div class="workspace" id="workspace">
       <!-- Slim Left Side Rail -->
       <nav class="nav-rail" aria-label="Primary Navigation">
@@ -97,7 +97,7 @@
             <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
             <span class="rail-label">New</span>
           </button>
-          <button class="rail-btn" id="btnToggleSidebar" title="Net Sessions &amp; History (Alt+S)">
+          <button class="rail-btn" id="btnToggleSidebar" title="Toggle Net Sessions Panel (Alt+S)">
             <svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
             <span class="rail-label">Nets</span>
             <span class="rail-badge" id="railNetBadge">0</span>
@@ -140,33 +140,37 @@
         </div>
       </nav>
 
-      <!-- Left-Rail Slide-Out Drawer: Net Sessions (Open & Historical) -->
-      <div class="nets-rail-backdrop hidden" id="netsDrawerBackdrop">
-        <aside class="nets-rail-drawer" id="panelNets" aria-label="Net Sessions History">
-          <div class="dock-panel-header">
-            <div style="display:flex; align-items:center; gap:6px;">
-              <span class="sidebar-title">Net Sessions</span>
-              <span class="mono" style="font-size:0.8em; color:var(--text-muted);" id="netCountLabel">0</span>
-            </div>
-            <div style="display:flex; align-items:center; gap:5px;">
-              <button class="btn btn-primary btn-xs" id="btnSidebarNewNet" title="Start New Net (Alt+N)">+ New</button>
-              <button class="btn btn-ghost btn-xs" id="btnCloseNetsDrawer" title="Close Net Sessions (Alt+S)">✕</button>
-            </div>
-          </div>
-          <div class="nets-drawer-search">
-            <input type="search" id="netsSearch" class="input" style="padding:5px 8px;" placeholder="Filter active &amp; past nets..." />
-          </div>
-          <div class="nets-list" id="netsList"></div>
-        </aside>
-      </div>
-
       <!-- 5-Zone Dockable Stage -->
       <div class="cockpit-stage" id="cockpitStage">
         <div class="dock-zone dock-horizontal hidden" id="dockTop"></div>
         <div class="dock-resizer dock-resizer-h hidden" id="resizerTop" data-resize-zone="top" title="Drag to resize top panel"></div>
 
         <div class="stage-middle">
-          <div class="dock-zone dock-vertical dock-left hidden" id="dockLeft"></div>
+          <div class="dock-zone dock-vertical dock-left hidden" id="dockLeft">
+            <!-- Dockable Panel: Net Sessions (Open & Historical) -->
+            <aside class="dock-panel hidden" id="panelNets" data-panel-id="nets" aria-label="Net Sessions History">
+              <div class="dock-panel-header">
+                <div style="display:flex; align-items:center; gap:6px;">
+                  <span class="sidebar-title">Net Sessions</span>
+                  <span class="mono" style="font-size:0.8em; color:var(--text-muted);" id="netCountLabel">0</span>
+                </div>
+                <div style="display:flex; align-items:center; gap:5px;">
+                  <button class="btn btn-primary btn-xs" id="btnSidebarNewNet" title="Start New Net (Alt+N)">+ New</button>
+                  <div class="dock-mini-group" title="Move Net Sessions panel">
+                    <button type="button" class="dock-mini-btn active" data-panel-dock="nets:left" title="Left">◧</button>
+                    <button type="button" class="dock-mini-btn" data-panel-dock="nets:right" title="Right">◨</button>
+                    <button type="button" class="dock-mini-btn" data-panel-dock="nets:top" title="Top">⬒</button>
+                    <button type="button" class="dock-mini-btn" data-panel-dock="nets:bottom" title="Bottom">⬓</button>
+                  </div>
+                  <button class="btn btn-ghost btn-xs" data-panel-hide="nets" title="Hide Net Sessions Panel (Alt+S)">✕</button>
+                </div>
+              </div>
+              <div class="dock-panel-body">
+                <input type="search" id="netsSearch" class="input" style="padding:5px 8px; flex-shrink:0;" placeholder="Filter active &amp; past nets..." />
+                <div class="nets-list" id="netsList"></div>
+              </div>
+            </aside>
+          </div>
           <div class="dock-resizer dock-resizer-v hidden" id="resizerLeft" data-resize-zone="left" title="Drag to resize left panel"></div>
 
           <!-- Center Main Active Net Logbook -->
@@ -628,6 +632,22 @@
 
         <div class="panels-grid-row">
           <div>
+            <div style="font-weight:700;">Net Sessions</div>
+            <div style="font-size:0.8em; color:var(--text-muted);">Open &amp; historical net sessions, clone, and delete</div>
+          </div>
+          <label class="panel-toggle-switch">
+            <input type="checkbox" data-panel-vis="nets" /> Show
+          </label>
+          <div class="segmented" data-panel-pos-group="nets">
+            <button type="button" class="seg-btn active" data-set-panel-pos="nets:left">Left</button>
+            <button type="button" class="seg-btn" data-set-panel-pos="nets:right">Right</button>
+            <button type="button" class="seg-btn" data-set-panel-pos="nets:top">Top</button>
+            <button type="button" class="seg-btn" data-set-panel-pos="nets:bottom">Bottom</button>
+          </div>
+        </div>
+
+        <div class="panels-grid-row">
+          <div>
             <div style="font-weight:700;">On-Air Scripts</div>
             <div style="font-size:0.8em; color:var(--text-muted);">Preambles, Skywarn criteria, NTS scripts</div>
           </div>
@@ -688,13 +708,6 @@
             <button type="button" class="seg-btn" data-set-panel-pos="roster:top">Top</button>
             <button type="button" class="seg-btn" data-set-panel-pos="roster:bottom">Bottom</button>
           </div>
-        </div>
-
-        <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; padding:8px 10px; border:1px dashed var(--border-strong); border-radius:var(--radius-sm); background:var(--bg-input); font-size:0.84em;">
-          <span style="color:var(--text-secondary);">
-            <strong style="color:var(--text-primary);">Net Sessions (History)</strong> is anchored on the <strong>Left Side Rail</strong> (<span class="kbd">Alt+S</span>) so you can pull up past nets anytime without crowding the logbook.
-          </span>
-          <button type="button" class="btn btn-xs" id="btnPanelsOpenNets">Open Nets</button>
         </div>
 
         <div style="font-size:0.78em; font-weight:800; text-transform:uppercase; color:var(--accent-blue); letter-spacing:0.06em; margin-top:4px;">
