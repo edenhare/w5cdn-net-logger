@@ -2065,11 +2065,29 @@
       }
 
       /**
+       * Sanitizes a check-in callsign input in place to uppercase alphanumeric characters only
+       * (A-Z, 0-9, no special characters) while preserving cursor position.
+       */
+      function sanitizeAlnumCallsignInput(el) {
+        if (!el) return "";
+        const raw = el.value || "";
+        const pos = el.selectionStart;
+        const cleaned = raw.toUpperCase().replace(/[^A-Z0-9]/g, "");
+        if (cleaned !== raw) {
+          const nextPos = pos !== null ? raw.slice(0, pos).toUpperCase().replace(/[^A-Z0-9]/g, "").length : null;
+          el.value = cleaned;
+          if (nextPos !== null) el.setSelectionRange(nextPos, nextPos);
+        }
+        return cleaned;
+      }
+
+      /**
        * Handles perform entry lookup asynchronously.
        * @param forceRefresh — force refresh input parameter.
        */
       async function performEntryLookup(forceRefresh = false) {
-        const call = $("inCallsign").value.trim().toUpperCase();
+        const call = ($("inCallsign").value || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+        if ($("inCallsign").value !== call) $("inCallsign").value = call;
         if (call.length < 3) return null;
         if (!forceRefresh && state.activeLookupPromise && state.activeLookupCall === call) {
           return state.activeLookupPromise;
@@ -2087,10 +2105,10 @@
           try {
             const data = await api(`/api/lookup/${encodeURIComponent(call)}?refresh=${forceRefresh ? "true" : "false"}`);
             if (seq !== state.lookupSeq) return null;
-            if ($("inCallsign").value.trim().toUpperCase() !== call) return null;
+            if (($("inCallsign").value || "").toUpperCase().replace(/[^A-Z0-9]/g, "") !== call) return null;
 
             if (data.found) {
-              const nameVal = data.display_name || data.name || "";
+              const nameVal = data.preferred_name || data.display_name || data.name || "";
               const qthVal = data.qth || "";
               const gridVal = data.grid || "";
               const canFill = (el, prevAuto) => {
@@ -2107,7 +2125,7 @@
                 $("inRacesId").value = data.races_id;
               }
 
-              const srcLabel = data.cached ? `Cached (${data.source})` : data.source.toUpperCase();
+              const srcLabel = (data.from_cache || data.cached) ? `Cached (${data.source})` : data.source.toUpperCase();
               statusEl.textContent = srcLabel;
               statusEl.className = "lookup-status ok";
 
@@ -2205,13 +2223,14 @@
         const nameVal = op.preferred_name || op.name || "";
         const qthVal = op.qth || "";
         const gridVal = op.grid || "";
-        $("inCallsign").value = op.callsign;
+        const cleanCall = String(op.callsign || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+        $("inCallsign").value = cleanCall;
         $("inName").value = nameVal;
         $("inQth").value = qthVal;
         $("inGrid").value = gridVal;
         $("inCounty").value = op.county || "";
         $("inState").value = op.state || "";
-        state.lastLookedUpCall = op.callsign;
+        state.lastLookedUpCall = cleanCall;
         state.autoFilled = { name: nameVal, qth: qthVal, grid: gridVal };
         state.jumpToStatusOnLookup = false;
         $("lookupStatus").textContent = "Roster";
@@ -2229,7 +2248,8 @@
         e.preventDefault();
         if (!state.activeNet || state.submittingCheckin) return;
 
-        const callsign = $("inCallsign").value.trim().toUpperCase();
+        const callsign = ($("inCallsign").value || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+        $("inCallsign").value = callsign;
         if (!callsign) {
           focusCallsign();
           return;
@@ -2365,6 +2385,79 @@
         toast(`Next uncalled: ${nextStation.callsign}${nextStation.name ? ` (${nextStation.name})` : ""}`);
       }
 
+      let editLookupSeq = 0;
+
+      /**
+       * Looks up the edited check-in callsign when the callsign is changed (on focusout/submit) or manually refreshed.
+       */
+      async function lookupEditCheckinCallsign(forceRefresh = false, showToast = false) {
+        const call = sanitizeAlnumCallsignInput($("editCallsign"));
+        const statusEl = $("editLookupStatus");
+        if (call.length < 3) {
+          if (statusEl) {
+            statusEl.textContent = "";
+            statusEl.className = "lookup-status";
+          }
+          return null;
+        }
+        const prevLookedUp = ($("editCallsign").dataset.lastLookedUpCall || "").toUpperCase();
+        if (!forceRefresh && call === prevLookedUp) return null;
+
+        $("editCallsign").dataset.lastLookedUpCall = call;
+        const mySeq = ++editLookupSeq;
+        if (statusEl) {
+          statusEl.textContent = "Looking up...";
+          statusEl.className = "lookup-status";
+        }
+        try {
+          const data = await api(`/api/lookup/${encodeURIComponent(call)}?refresh=${forceRefresh ? "true" : "false"}`);
+          if (mySeq !== editLookupSeq) return null;
+          if (sanitizeAlnumCallsignInput($("editCallsign")) !== call) return null;
+          if (data.found) {
+            const nameVal = data.preferred_name || data.display_name || data.name || "";
+            const qthVal = data.qth || "";
+            const countyVal = data.county || "";
+            const stateVal = (data.state || "").toUpperCase();
+            const gridVal = (data.grid || "").toUpperCase();
+            const isCallChange = call !== ($("editCallsign").dataset.origCallsign || "").toUpperCase();
+            $("editName").value = nameVal || (isCallChange ? "" : $("editName").value);
+            $("editQth").value = qthVal || (isCallChange ? "" : $("editQth").value);
+            $("editCounty").value = countyVal || (isCallChange ? "" : $("editCounty").value);
+            $("editState").value = stateVal || (isCallChange ? "" : $("editState").value);
+            $("editGrid").value = gridVal || (isCallChange ? "" : $("editGrid").value);
+            if (data.spotter_id || isCallChange) $("editSpotterId").value = data.spotter_id || "";
+            if (data.races_id || isCallChange) $("editRacesId").value = data.races_id || "";
+            if (statusEl) {
+              statusEl.textContent = (data.from_cache || data.cached) ? `Cached (${data.source})` : data.source.toUpperCase();
+              statusEl.className = "lookup-status ok";
+            }
+            if (showToast) toast(`Refreshed ${call} from ${data.source.toUpperCase()}`, "success");
+          } else {
+            const isCallChange = call !== ($("editCallsign").dataset.origCallsign || "").toUpperCase();
+            if (isCallChange) {
+              if ($("editName").value === ($("editCallsign").dataset.origName || "")) $("editName").value = "";
+              if ($("editQth").value === ($("editCallsign").dataset.origQth || "")) $("editQth").value = "";
+              if ($("editCounty").value === ($("editCallsign").dataset.origCounty || "")) $("editCounty").value = "";
+              if ($("editState").value === ($("editCallsign").dataset.origState || "")) $("editState").value = "";
+              if ($("editGrid").value === ($("editCallsign").dataset.origGrid || "")) $("editGrid").value = "";
+            }
+            if (statusEl) {
+              statusEl.textContent = "Not found";
+              statusEl.className = "lookup-status warn";
+            }
+            if (showToast) toast(`No record found for ${call}`, "error");
+          }
+          return data;
+        } catch (err) {
+          if (mySeq === editLookupSeq && statusEl) {
+            statusEl.textContent = "Offline";
+            statusEl.className = "lookup-status warn";
+          }
+          if (showToast) toast(err.message, "error");
+          return null;
+        }
+      }
+
       /**
        * Opens edit checkin modal.
        * @param checkinId — checkin ID input parameter.
@@ -2373,7 +2466,17 @@
         const c = (state.activeNet?.checkins || []).find((item) => item.id === checkinId);
         if (!c) return;
         $("editCheckinId").value = String(c.id);
-        $("editCallsign").value = c.callsign;
+        const cleanCall = String(c.callsign || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+        $("editCallsign").value = cleanCall;
+        $("editCallsign").dataset.origCallsign = cleanCall;
+        $("editCallsign").dataset.lastLookedUpCall = cleanCall;
+        $("editCallsign").dataset.origName = c.name || "";
+        $("editCallsign").dataset.origQth = c.qth || "";
+        $("editCallsign").dataset.origCounty = c.county || "";
+        $("editCallsign").dataset.origState = c.state || "";
+        $("editCallsign").dataset.origGrid = c.grid || "";
+        $("editLookupStatus").textContent = "";
+        $("editLookupStatus").className = "lookup-status";
         $("editName").value = c.name || "";
         $("editQth").value = c.qth || "";
         $("editCounty").value = c.county || "";
@@ -6227,10 +6330,19 @@
         $("checkinForm").addEventListener("submit", handleCheckinSubmit);
 
         $("inCallsign").addEventListener("input", () => {
-          const cur = $("inCallsign");
-          const pos = cur.selectionStart;
-          cur.value = cur.value.toUpperCase().replace(/\s+/g, "");
-          if (pos !== null) cur.setSelectionRange(pos, pos);
+          const cleaned = sanitizeAlnumCallsignInput($("inCallsign"));
+          if (cleaned !== state.lastLookedUpCall) {
+            // Clear stale auto-filled info when the operator edits the callsign; lookup runs once focus leaves
+            if (state.autoFilled.name && $("inName").value.trim() === state.autoFilled.name) $("inName").value = "";
+            if (state.autoFilled.qth && $("inQth").value.trim() === state.autoFilled.qth) $("inQth").value = "";
+            if (state.autoFilled.grid && $("inGrid").value.trim() === state.autoFilled.grid) $("inGrid").value = "";
+            state.autoFilled = { name: "", qth: "", grid: "" };
+            $("inCounty").value = "";
+            $("inState").value = "";
+            state.lastLookedUpCall = "";
+            $("lookupStatus").textContent = "";
+            $("lookupStatus").className = "lookup-status";
+          }
           checkDuplicateWarning();
           scheduleAutocomplete();
         });
@@ -6263,7 +6375,7 @@
           if ((e.key === "Tab" && !e.shiftKey) || (e.key === " " && $("inCallsign").value.trim().length >= 3)) {
             e.preventDefault();
             hideAutocomplete();
-            const call = $("inCallsign").value.trim().toUpperCase();
+            const call = sanitizeAlnumCallsignInput($("inCallsign"));
             const alreadyPopulated = (
               call.length >= 3
               && call === state.lastLookedUpCall
@@ -6277,11 +6389,9 @@
             }
             if (call.length >= 3) {
               state.jumpToStatusOnLookup = true;
-              $("inName").focus();
-              performEntryLookup(false);
-            } else {
-              $("inName").focus();
             }
+            // Moving focus out of #inCallsign naturally triggers focusout -> performEntryLookup(false)
+            $("inName").focus();
             return;
           }
         });
@@ -6375,12 +6485,37 @@
           }
         });
 
+        $("editCallsign").addEventListener("input", () => {
+          const cleaned = sanitizeAlnumCallsignInput($("editCallsign"));
+          if (cleaned !== ($("editCallsign").dataset.lastLookedUpCall || "").toUpperCase()) {
+            $("editLookupStatus").textContent = "";
+            $("editLookupStatus").className = "lookup-status";
+          }
+        });
+
+        $("editCallsign").addEventListener("focusout", () => {
+          const call = sanitizeAlnumCallsignInput($("editCallsign"));
+          const prev = ($("editCallsign").dataset.lastLookedUpCall || "").toUpperCase();
+          if (call.length >= 3 && call !== prev) {
+            lookupEditCheckinCallsign(false, false);
+          }
+        });
+
         $("editCheckinForm").addEventListener("submit", async (e) => {
           e.preventDefault();
           const id = Number($("editCheckinId").value);
+          const callsign = sanitizeAlnumCallsignInput($("editCallsign"));
+          if (!callsign) {
+            $("editCallsign").focus();
+            return;
+          }
+          const prevLookedUp = ($("editCallsign").dataset.lastLookedUpCall || "").toUpperCase();
+          if (callsign.length >= 3 && callsign !== prevLookedUp) {
+            await lookupEditCheckinCallsign(false, false);
+          }
           try {
             await patchCheckin(id, {
-              callsign: $("editCallsign").value.trim().toUpperCase(),
+              callsign,
               name: $("editName").value.trim(),
               qth: $("editQth").value.trim(),
               county: $("editCounty").value.trim(),
@@ -6400,24 +6535,8 @@
           }
         });
 
-        $("btnEditRefreshLookup").addEventListener("click", async () => {
-          const call = $("editCallsign").value.trim().toUpperCase();
-          if (call.length < 3) return;
-          try {
-            const data = await api(`/api/lookup/${encodeURIComponent(call)}?refresh=true`);
-            if (data.found) {
-              $("editName").value = data.display_name || data.name || $("editName").value;
-              $("editQth").value = data.qth || $("editQth").value;
-              $("editCounty").value = data.county || $("editCounty").value;
-              $("editState").value = data.state || $("editState").value;
-              $("editGrid").value = data.grid || $("editGrid").value;
-              toast(`Refreshed ${call} from ${data.source.toUpperCase()}`, "success");
-            } else {
-              toast(`No record found for ${call}`, "error");
-            }
-          } catch (err) {
-            toast(err.message, "error");
-          }
+        $("btnEditRefreshLookup").addEventListener("click", () => {
+          lookupEditCheckinCallsign(true, true);
         });
 
         $("rosterSearch").addEventListener("input", () => loadRoster($("rosterSearch").value.trim()));

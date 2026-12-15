@@ -948,4 +948,65 @@ describe("Electron Phase 2 Full Router & Services Parity", () => {
     expect(preservedRg.id).toBe(rgId);
     expect(preservedRg.net_id).toBeNull();
   });
+
+  it("enforces alphanumeric-only check-in callsigns and refreshes operator info when check-in callsign changes", async () => {
+    const r = new ApiRouter(db, { env: { OPERATOR_CALL: "W5CDN" } });
+    const netRes = await r.dispatch({
+      method: "POST",
+      path: "/api/nets",
+      body: { name: "Callsign Validation Net", ncs_call: "W5CDN" },
+    });
+    expect(netRes.status).toBe(201);
+    const netId = (netRes.body as { id: number }).id;
+
+    // Special characters in check-in callsigns are rejected with 422
+    const badSlash = await r.dispatch({
+      method: "POST",
+      path: `/api/nets/${netId}/checkins`,
+      body: { callsign: "W5ABC/M" },
+    });
+    expect(badSlash.status).toBe(422);
+    const badDash = await r.dispatch({
+      method: "POST",
+      path: `/api/nets/${netId}/checkins`,
+      body: { callsign: "W5-ABC" },
+    });
+    expect(badDash.status).toBe(422);
+
+    // Seed target operator in roster so callsign edit resolves new info
+    await r.dispatch({
+      method: "PUT",
+      path: "/api/operators/K5FIX",
+      body: { name: "Fixed Operator", qth: "Athens, TX", grid: "EM22ab", county: "Henderson", state: "TX" },
+    });
+
+    const goodCi = await r.dispatch({
+      method: "POST",
+      path: `/api/nets/${netId}/checkins`,
+      body: { callsign: "K5TYP", name: "Wrong Typo", qth: "Nowhere, TX" },
+    });
+    expect(goodCi.status).toBe(201);
+    const ciId = (goodCi.body as { id: number }).id;
+
+    // PATCH rejecting special characters
+    const badPatch = await r.dispatch({
+      method: "PATCH",
+      path: `/api/checkins/${ciId}`,
+      body: { callsign: "K5FIX/P" },
+    });
+    expect(badPatch.status).toBe(422);
+
+    // PATCH changing callsign without manual name/qth refreshes from operator roster
+    const fixedPatch = await r.dispatch({
+      method: "PATCH",
+      path: `/api/checkins/${ciId}`,
+      body: { callsign: "K5FIX" },
+    });
+    expect(fixedPatch.status).toBe(200);
+    const fixedCi = fixedPatch.body as { callsign: string; name: string; qth: string; grid: string };
+    expect(fixedCi.callsign).toBe("K5FIX");
+    expect(fixedCi.name).toBe("Fixed Operator");
+    expect(fixedCi.qth).toBe("Athens, TX");
+    expect(fixedCi.grid).toBe("EM22AB");
+  });
 });

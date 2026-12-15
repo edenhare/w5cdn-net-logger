@@ -713,6 +713,16 @@ export function deleteNet(db: NetLoggerDb, netId: number): void {
   db.persist();
 }
 
+const CHECKIN_ALNUM_RE = /^[A-Z0-9]+$/;
+
+function normalizeCheckinCallsign(raw: string): string {
+  const normalized = normalizeCallsign(raw);
+  if (!CHECKIN_ALNUM_RE.test(normalized)) {
+    throw new ApiError(422, "Check-in callsign must contain only letters and numbers (no special characters)");
+  }
+  return normalized;
+}
+
 export function createCheckin(
   db: NetLoggerDb,
   netId: number,
@@ -721,7 +731,7 @@ export function createCheckin(
   const netRow = db.queryOne("SELECT id FROM nets WHERE id = ?", [netId]);
   if (!netRow) throw new ApiError(404, "Net not found");
 
-  const callsign = normalizeCallsign(String(payload.callsign ?? ""));
+  const callsign = normalizeCheckinCallsign(String(payload.callsign ?? ""));
   const opRow = db.queryOne("SELECT * FROM operators WHERE callsign = ?", [callsign]);
   const op = opRow ? NetLoggerDb.mapOperator(opRow) : null;
 
@@ -796,14 +806,52 @@ export function updateCheckin(
   const existing = NetLoggerDb.mapCheckin(row);
   const now = utcNowIso();
 
-  const callsign = payload.callsign !== undefined ? normalizeCallsign(String(payload.callsign)) : existing.callsign;
-  const name = payload.name !== undefined ? cleanSingleLine(payload.name, 120) : existing.name;
-  const qth = payload.qth !== undefined ? cleanSingleLine(payload.qth, 160) : existing.qth;
-  const grid = payload.grid !== undefined ? cleanSingleLine(payload.grid, 12).toUpperCase() : existing.grid;
-  const county = payload.county !== undefined ? cleanSingleLine(payload.county, 80) : existing.county;
-  const state = payload.state !== undefined ? cleanSingleLine(payload.state, 40).toUpperCase() : existing.state;
-  const spotter_id = payload.spotter_id !== undefined ? cleanSingleLine(payload.spotter_id, 40) : existing.spotter_id;
-  const races_id = payload.races_id !== undefined ? cleanSingleLine(payload.races_id, 40) : existing.races_id;
+  const callsign =
+    payload.callsign !== undefined ? normalizeCheckinCallsign(String(payload.callsign)) : existing.callsign;
+  const callsignChanged = callsign.toUpperCase() !== existing.callsign.toUpperCase();
+  const opFallback = callsignChanged ? readLocalNcsFallback(db, callsign) : null;
+  const name =
+    payload.name !== undefined
+      ? cleanSingleLine(payload.name, 120)
+      : callsignChanged
+        ? opFallback?.name || ""
+        : existing.name;
+  const qth =
+    payload.qth !== undefined
+      ? cleanSingleLine(payload.qth, 160)
+      : callsignChanged
+        ? opFallback?.qth || ""
+        : existing.qth;
+  const grid =
+    payload.grid !== undefined
+      ? cleanSingleLine(payload.grid, 12).toUpperCase()
+      : callsignChanged
+        ? opFallback?.grid || ""
+        : existing.grid;
+  const county =
+    payload.county !== undefined
+      ? cleanSingleLine(payload.county, 80)
+      : callsignChanged
+        ? opFallback?.county || ""
+        : existing.county;
+  const state =
+    payload.state !== undefined
+      ? cleanSingleLine(payload.state, 40).toUpperCase()
+      : callsignChanged
+        ? opFallback?.state || ""
+        : existing.state;
+  const spotter_id =
+    payload.spotter_id !== undefined
+      ? cleanSingleLine(payload.spotter_id, 40)
+      : callsignChanged
+        ? opFallback?.spotter_id || ""
+        : existing.spotter_id;
+  const races_id =
+    payload.races_id !== undefined
+      ? cleanSingleLine(payload.races_id, 40)
+      : callsignChanged
+        ? opFallback?.races_id || ""
+        : existing.races_id;
   const signal_report = payload.signal_report !== undefined ? cleanSingleLine(payload.signal_report, 40) : existing.signal_report;
   const comments =
     payload.comments !== undefined

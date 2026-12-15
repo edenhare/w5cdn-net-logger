@@ -248,6 +248,8 @@
                         id="inCallsign"
                         class="input callsign-input"
                         placeholder="Callsign"
+                        pattern="[A-Za-z0-9]+"
+                        title="Alphanumeric callsign only (letters and numbers, no special characters)"
                         spellcheck="false"
                         required
                       />
@@ -1575,9 +1577,12 @@
           <input type="hidden" id="editCheckinId" />
           <div class="form-grid-2">
             <div class="field">
-              <label for="editCallsign">Callsign</label>
+              <label for="editCallsign">
+                <span>Callsign</span>
+                <span class="lookup-status" id="editLookupStatus"></span>
+              </label>
               <div class="callsign-input-wrap">
-                <input type="text" id="editCallsign" class="input callsign-input" required />
+                <input type="text" id="editCallsign" class="input callsign-input" pattern="[A-Za-z0-9]+" title="Alphanumeric callsign only (letters and numbers, no special characters)" spellcheck="false" required />
                 <button type="button" class="btn btn-sm" id="btnEditRefreshLookup" title="Force fresh QRZ/Callook lookup">↻</button>
               </div>
             </div>
