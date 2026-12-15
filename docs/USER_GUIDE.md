@@ -27,7 +27,7 @@ See also: [**System Architecture & Editable draw.io Diagram (`docs/ARCHITECTURE.
   1. Press **`Alt+N`** (or click **+ New** in the left rail, or click a quick-start card such as **Club VHF/UHF**, **ARES**, **RACES**, **Skywarn**, or **ARRL NTS**).
   2. Confirm the pre-filled frequency, band, mode, PL tone, Primary NCS (callsign, name, QTH/grid), and Secondary NCS, then click **Start Net**.
   3. To clone a previous net's exact settings, press **`Alt+S`** to open the **Nets** drawer and click **Start Next** on any closed net card.
-  4. **Changing NCS (Handoff or Edit Net):** Click **Handoff** (or **Edit Net**) and enter or look up (`🔍`) the new NCS callsign, name, QTH/location, and grid—Net Logger updates both the net header/reports and the station's check-in row automatically.
+  4. **Changing NCS (Handoff or Edit Net):** Click **Handoff** (or **Edit Net**) and enter or look up (`🔍`) the new NCS callsign, name, QTH/location, and grid—Net Logger updates both the net header/reports and the station's check-in row automatically and adds a timestamped `[HH:MMZ] Assumed Net Control Station (NCS)` comment to their check-in.
   5. **Deleting an Aborted Net:** Click **Delete Net** in the active net header (or inside **Edit Net**, or **Delete** on any card in the **Nets** drawer) and confirm in the dialog. Check-ins for that net are removed while any ARRL Radiograms stay archived in **NTS History**.
 
 ### How do I check in stations rapidly without taking my hands off the keyboard?

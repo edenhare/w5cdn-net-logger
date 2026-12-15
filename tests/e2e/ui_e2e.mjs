@@ -185,8 +185,11 @@ async function run() {
     assert.ok(specsAfterHandoff.includes("Mineola, TX"), "Net specs should show relief NCS QTH");
     const tbodyAfterHandoff = await page.textContent("#checkinsTbody");
     assert.ok(
-      tbodyAfterHandoff.includes("W5REL") && tbodyAfterHandoff.includes("Riley Relief") && tbodyAfterHandoff.includes("Mineola, TX"),
-      "Check-in list should reflect relief NCS name and location"
+      tbodyAfterHandoff.includes("W5REL") &&
+        tbodyAfterHandoff.includes("Riley Relief") &&
+        tbodyAfterHandoff.includes("Mineola, TX") &&
+        tbodyAfterHandoff.includes("Assumed Net Control Station (NCS)"),
+      "Check-in list should reflect relief NCS name, location, and NCS takeover comment"
     );
 
     // 3b. Edit Net NCS change updates both net specs and check-in list

@@ -863,6 +863,8 @@ describe("Electron Phase 2 Full Router & Services Parity", () => {
     expect(relCi.qth).toBe("Lindale, TX");
     expect(relCi.grid).toBe("EM22GP");
     expect(relCi.status).toBe("ACTIVE");
+    expect(relCi.comments).toContain("Assumed Net Control Station (NCS) from W5CDN");
+    expect(relCi.comments).toContain("Relief NCS taking over");
     const oldNcsCi = hoNet.checkins.find((c) => c.callsign === "W5CDN")!;
     expect(oldNcsCi.comments).toBe("Former Net Control Station (NCS)");
 
@@ -890,6 +892,7 @@ describe("Electron Phase 2 Full Router & Services Parity", () => {
     expect(newNcsCi.name).toBe("Sam Control");
     expect(newNcsCi.qth).toBe("Longview, TX");
     expect(newNcsCi.grid).toBe("EM22PM");
+    expect(newNcsCi.comments).toContain("Assumed Net Control Station (NCS) from K5REL");
 
     // 4. Editing the current NCS check-in row directly keeps net NCS name/location synchronized
     const patchCiRes = await r.dispatch({

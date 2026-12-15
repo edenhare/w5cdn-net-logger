@@ -143,7 +143,7 @@ function syncNcsCheckin(
   callsign: string,
   profile: NcsProfile,
   roleComment: string,
-  opts?: { reactivate?: boolean; overwriteBlank?: boolean; now?: string }
+  opts?: { reactivate?: boolean; overwriteBlank?: boolean; appendComment?: string; now?: string }
 ): void {
   const now = opts?.now || utcNowIso();
   const existingRow = db.queryOne(
@@ -159,10 +159,17 @@ function syncNcsCheckin(
     const nextState = opts?.overwriteBlank ? profile.state : profile.state || cur.state;
     const nextStatus = opts?.reactivate && cur.status === "CHECKED_OUT" ? "ACTIVE" : cur.status;
     const nextCheckedOut = opts?.reactivate && cur.status === "CHECKED_OUT" ? null : cur.checked_out_at;
+    let nextComments = cur.comments;
+    if (opts?.appendComment) {
+      const noteLine = opts.appendComment.trim();
+      if (noteLine && !cur.comments.includes(noteLine)) {
+        nextComments = cur.comments.trim() ? `${cur.comments.trim()}\n${noteLine}` : noteLine;
+      }
+    }
     db.run(
       `UPDATE checkins
        SET name = ?, qth = ?, grid = ?, county = ?, state = ?,
-           status = ?, checked_out_at = ?, last_heard_at = ?, updated_at = ?
+           status = ?, comments = ?, checked_out_at = ?, last_heard_at = ?, updated_at = ?
        WHERE id = ?`,
       [
         nextName,
@@ -171,6 +178,7 @@ function syncNcsCheckin(
         nextCounty,
         nextState,
         nextStatus,
+        nextComments,
         nextCheckedOut,
         now,
         now,
@@ -194,6 +202,7 @@ function syncNcsCheckin(
     return;
   }
 
+  const initialComment = (opts?.appendComment || "").trim() || roleComment;
   db.run(
     `INSERT INTO checkins (
        net_id, callsign, name, qth, grid, county, state, status, has_traffic,
@@ -207,7 +216,7 @@ function syncNcsCheckin(
       profile.grid,
       profile.county,
       profile.state,
-      roleComment,
+      initialComment,
       profile.spotter_id,
       profile.races_id,
       now,
@@ -524,9 +533,12 @@ export function updateNet(
 
   const now = utcNowIso();
   if (ncsChanged) {
+    const stamp = `${now.slice(11, 16)}Z`;
+    const takeoverComment = `[${stamp}] Assumed Net Control Station (NCS) from ${existing.ncs_call}`;
     updateOutgoingNcsComment(db, netId, existing.ncs_call, secondary_ncs, now);
-    syncNcsCheckin(db, netId, ncs_call, ncsProfile, "Net Control Station (NCS)", {
+    syncNcsCheckin(db, netId, ncs_call, ncsProfile, takeoverComment, {
       reactivate: true,
+      appendComment: takeoverComment,
       now,
     });
   } else if (ncsFieldsProvided) {
@@ -630,11 +642,16 @@ export function handoffNet(
     ]
   );
 
-  if (existing.ncs_call.toUpperCase() !== newNcs.toUpperCase()) {
+  const ncsChanged = existing.ncs_call.toUpperCase() !== newNcs.toUpperCase();
+  const takeoverComment = ncsChanged
+    ? `[${stamp}] Assumed Net Control Station (NCS) from ${existing.ncs_call}${noteExtra ? ` (${noteExtra})` : ""}`
+    : undefined;
+  if (ncsChanged) {
     updateOutgoingNcsComment(db, netId, existing.ncs_call, nextSecondary, now);
   }
-  syncNcsCheckin(db, netId, newNcs, ncsProfile, "Relief Net Control Station (NCS)", {
+  syncNcsCheckin(db, netId, newNcs, ncsProfile, takeoverComment || "Relief Net Control Station (NCS)", {
     reactivate: true,
+    appendComment: takeoverComment,
     now,
   });
 
