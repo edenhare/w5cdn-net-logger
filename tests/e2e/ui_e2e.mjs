@@ -78,8 +78,8 @@ async function run() {
     if (parsedUrl && parsedUrl.hostname === "api.github.com" && parsedUrl.pathname.startsWith("/repos/")) {
       return new Response(
         JSON.stringify({
-          tag_name: "v0.5.2",
-          html_url: "https://github.com/edenhare/w5cdn-net-logger/releases/tag/v0.5.2",
+          tag_name: "v0.5.3",
+          html_url: "https://github.com/edenhare/w5cdn-net-logger/releases/tag/v0.5.3",
           body: "Automated E2E update check",
           assets: [],
         }),
@@ -117,19 +117,19 @@ async function run() {
     },
     updateCheckFn: async () => ({
       ok: true,
-      current_version: "0.5.1",
-      latest_version: "0.5.2",
+      current_version: "0.5.2",
+      latest_version: "0.5.3",
       update_available: true,
       install_mode: "source",
       can_self_update: false,
-      release_url: "https://github.com/edenhare/w5cdn-net-logger/releases/tag/v0.5.2",
-      release_name: "v0.5.2",
+      release_url: "https://github.com/edenhare/w5cdn-net-logger/releases/tag/v0.5.3",
+      release_name: "v0.5.3",
       published_at: "2026-12-14T00:00:00Z",
-      release_notes: "Test release notes for 0.5.2",
+      release_notes: "Test release notes for 0.5.3",
       asset_name: null,
       asset_size: 0,
       sha256_verified: false,
-      message: "W5CDN Net Logger v0.5.2 is available.",
+      message: "W5CDN Net Logger v0.5.3 is available.",
     }),
   });
   const srv = await startTestHttpServer(router, path.resolve("dist", "static"));
@@ -349,7 +349,7 @@ async function run() {
     await page.waitForSelector("#btnUpdateBanner:not(.hidden)");
     assert.equal(
       (await page.textContent("#btnUpdateBanner"))?.trim(),
-      "Update 0.5.2 is available",
+      "Update 0.5.3 is available",
       "Startup update check should render topbar update pill with version"
     );
     await page.click("#btnUpdateBanner");
@@ -362,7 +362,7 @@ async function run() {
     await page.click("#btnCheckUpdate");
     await page.waitForFunction(() => {
       const txt = document.getElementById("updateStatusText")?.textContent || "";
-      return txt.includes("0.5.2");
+      return txt.includes("0.5.3");
     });
     await page.click("#btnCancelPrefsTop");
     await page.waitForSelector("#prefsModalBackdrop", { state: "hidden" });

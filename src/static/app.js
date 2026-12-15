@@ -136,7 +136,7 @@
       }
 
       const state = {
-        config: { operator_call: "W5CDN", qrz_configured: false, version: "0.5.1" },
+        config: { operator_call: "W5CDN", qrz_configured: false, version: "0.5.2" },
         prefs: {
           theme: "shack-dark",
           ui_font: "system",
@@ -4849,7 +4849,7 @@
         const bannerBtn = $("btnUpdateBanner");
         if (!verEl || !statusEl) return;
 
-        const curVer = info?.current_version || state.config?.version || "0.5.1";
+        const curVer = info?.current_version || state.config?.version || "0.5.2";
         const mode = info?.install_mode || state.config?.install_mode || "source";
 
         verEl.textContent = `v${curVer}`;
@@ -4911,9 +4911,8 @@
           if (info.update_available && info.can_self_update) {
             applyBtn.classList.remove("hidden");
             applyBtn.disabled = openNet;
-            applyBtn.textContent = mode === "standalone"
-              ? `Download & Install v${info.latest_version}`
-              : `Update to v${info.latest_version}`;
+            const verLabel = info.latest_version ? ` v${String(info.latest_version).replace(/^v/i, "")}` : "";
+            applyBtn.textContent = `Download & Install${verLabel}`;
           } else {
             applyBtn.classList.add("hidden");
           }
@@ -4970,6 +4969,23 @@
         }
       }
 
+      function renderUpdateProgress(prog) {
+        const wrap = $("updateProgressWrap");
+        const bar = $("updateProgressBar");
+        const meta = $("updateProgressMeta");
+        const statusEl = $("updateStatusText");
+        if (!wrap || !bar || !meta) return;
+        if (!prog || prog.stage === "idle") {
+          wrap.classList.add("hidden");
+          return;
+        }
+        wrap.classList.remove("hidden");
+        const pct = typeof prog.percent === "number" ? Math.max(0, Math.min(100, prog.percent)) : (prog.stage === "installing" ? 100 : 12);
+        bar.style.width = `${pct}%`;
+        meta.textContent = prog.message || "Updating...";
+        if (statusEl && prog.message) statusEl.textContent = prog.message;
+      }
+
       /**
        * Handles apply update asynchronously.
        */
@@ -4982,7 +4998,7 @@
         const mode = info?.install_mode || state.config?.install_mode || "source";
         const targetVer = info?.latest_version ? `v${info.latest_version}` : "the latest version";
         const promptText = mode === "standalone"
-          ? `Download, SHA-256 verify, and install ${targetVer}?\n\nA backup (net_logger.pre_update.bak) will be created automatically, and W5CDN Net Logger will close and relaunch.`
+          ? `Download, SHA-256 verify, and install ${targetVer}?\n\nA backup (net_logger.pre_update.bak) will be created automatically, and W5CDN Net Logger will install the update and restart.`
           : `Fast-forward this Git checkout to ${targetVer} and sync dependencies?\n\nA backup (net_logger.pre_update.bak) will be created automatically before pulling.`;
         if (!confirm(promptText)) return;
 
@@ -4990,26 +5006,52 @@
         const checkBtn = $("btnCheckUpdate");
         if (applyBtn) {
           applyBtn.disabled = true;
-          applyBtn.textContent = mode === "standalone" ? "Downloading & Verifying..." : "Updating...";
+          applyBtn.textContent = "Downloading...";
         }
         if (checkBtn) checkBtn.disabled = true;
+        renderUpdateProgress({ stage: "checking", percent: 5, message: `Starting update to ${targetVer}...` });
+
+        const pollTimer = setInterval(async () => {
+          try {
+            const p = await api("/api/update/progress");
+            if (p && p.stage && p.stage !== "idle") {
+              renderUpdateProgress(p);
+              if (applyBtn) {
+                if (p.stage === "downloading" && typeof p.percent === "number") {
+                  applyBtn.textContent = `Downloading ${p.percent}%...`;
+                } else if (p.stage === "verifying") {
+                  applyBtn.textContent = "Verifying SHA-256...";
+                } else if (p.stage === "backing_up") {
+                  applyBtn.textContent = "Backing up...";
+                } else if (p.stage === "installing") {
+                  applyBtn.textContent = "Installing & Restarting...";
+                }
+              }
+            }
+          } catch {
+            // ignore transient poll error while shutting down
+          }
+        }, 250);
 
         try {
           const res = await api("/api/update/apply", { method: "POST" });
           const statusEl = $("updateStatusText");
-          if (statusEl) statusEl.textContent = res.message || "Update applied.";
+          if (statusEl) statusEl.textContent = res.message || "Update applied. Restarting...";
+          renderUpdateProgress({ stage: "installing", percent: 100, message: res.message || "Installing update and restarting..." });
           $("btnUpdateBanner")?.classList.add("hidden");
-          toast(res.message || "Update applied. Restart W5CDN Net Logger.", "success");
+          toast(res.message || "Update verified. Installing and restarting...", "success");
           if (applyBtn) {
-            applyBtn.textContent = mode === "standalone" ? "Restarting..." : "Updated — Restart App";
+            applyBtn.textContent = "Installing & Restarting...";
           }
         } catch (err) {
+          renderUpdateProgress({ stage: "idle" });
           toast(`Update failed: ${err.message}`, "error");
           if (applyBtn) {
             applyBtn.disabled = false;
             renderUpdateStatus(state.updateInfo);
           }
         } finally {
+          clearInterval(pollTimer);
           if (checkBtn) checkBtn.disabled = false;
         }
       }

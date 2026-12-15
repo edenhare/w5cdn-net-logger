@@ -31,6 +31,7 @@ import {
   sanitizeHttpUrl,
   saveSuiteWindowState,
   type UpdateCheckResult,
+  type UpdateProgressEvent,
 } from "w5cdn-suite-core";
 import { APP_TITLE, APP_VERSION } from "../shared/defaults";
 import { resolveNetLoggerDataPaths } from "./dataLayout";
@@ -281,6 +282,13 @@ async function createWindow(): Promise<void> {
     db.persist();
   }
   let lastUpdateCheck: UpdateCheckResult | null = null;
+  let lastUpdateProgress: UpdateProgressEvent = {
+    stage: "idle",
+    percent: null,
+    downloaded_bytes: 0,
+    total_bytes: 0,
+    message: "",
+  };
   const repoRoot = path.resolve(__dirname, "..", "..");
   const createPreUpdateBackup = async (): Promise<string | null> => {
     if (db) {
@@ -307,7 +315,15 @@ async function createWindow(): Promise<void> {
       lastUpdateCheck = res;
       return res as unknown as Record<string, unknown>;
     },
+    updateProgressFn: () => lastUpdateProgress as unknown as Record<string, unknown>,
     updateApplyFn: async () => {
+      lastUpdateProgress = {
+        stage: "checking",
+        percent: 0,
+        downloaded_bytes: 0,
+        total_bytes: 0,
+        message: "Checking latest GitHub Release...",
+      };
       const checkRes =
         lastUpdateCheck ??
         (await checkForUpdate({
@@ -318,6 +334,13 @@ async function createWindow(): Promise<void> {
         }));
       lastUpdateCheck = checkRes;
       if (!checkRes.update_available || !checkRes.can_self_update) {
+        lastUpdateProgress = {
+          stage: "idle",
+          percent: null,
+          downloaded_bytes: 0,
+          total_bytes: 0,
+          message: checkRes.message,
+        };
         return {
           ok: false,
           message: checkRes.message,
@@ -325,6 +348,13 @@ async function createWindow(): Promise<void> {
         };
       }
       if (checkRes.install_mode === "git") {
+        lastUpdateProgress = {
+          stage: "installing",
+          percent: null,
+          downloaded_bytes: 0,
+          total_bytes: 0,
+          message: "Updating Git checkout...",
+        };
         const res = await applyGitUpdate({
           appName: APP_TITLE,
           currentVersion: APP_VERSION,
@@ -347,7 +377,12 @@ async function createWindow(): Promise<void> {
           assetName: checkRes.asset_name,
           assetUrl: checkRes.asset_url,
           checksumUrl: checkRes.checksum_url,
+          installDir: app.isPackaged ? path.dirname(process.execPath) : undefined,
+          relaunchExePath: app.isPackaged ? process.execPath : undefined,
           createPreUpdateBackupFn: createPreUpdateBackup,
+          onProgress: (ev) => {
+            lastUpdateProgress = ev;
+          },
           onRestartRequested: () => {
             if (db) {
               db.close();
