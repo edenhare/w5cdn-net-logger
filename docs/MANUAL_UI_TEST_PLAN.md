@@ -96,8 +96,8 @@ Use this test plan for every release candidate (`v0.3.0+`). Copy a fresh checkli
 | :---: | :--- | :--- | :--- | :---: |
 | **NTS-01** | Create ARRL Radiogram & Auto Check | Open **Radiograms** panel (`Alt+G`), click **New Radiogram**. Verify default Precedence/HX from Group 3 preferences. Enter addressee, message text with `X` breaks, and use the **ARL Numbered Text** picker. Test **Save** and **Save & Add Another**. | Word count (`CHECK`) calculates automatically (including `ARL` prefix when ARL text is used). A formatted `.txt` file is automatically written to `W5CDN/shared/radiograms/`. | `[ ]` |
 | **NTS-02** | Radiogram Status Lifecycle | Edit the radiogram and move it through `LISTED` → `ASSIGNED` → `RELAYED` → `DELIVERED` with received/sent callsigns. | Status badge updates cleanly; file in `radiograms/` stays updated. | `[ ]` |
-| **NTS-03** | Panel Scope & NTS History | Toggle Radiograms scope between **Current Net** and **All Nets**; open **NTS History** (`Alt+H`) and filter by month. | Historical radiograms remain preserved even after nets are closed. | `[ ]` |
-| **NTS-04** | Monthly Net Report | Click **Monthly Report** from NTS History, select current month, preview, validate checkbox, and save. | Totals for sessions, check-ins, traffic listed/handled, and operator-hours accurately match logged nets for that month. | `[ ]` |
+| **NTS-03** | Panel Scope & Archive | Toggle Radiograms scope between **Current Net** and **All Nets** and filter by status. | Historical radiograms remain preserved in the shared radiograms folder even after nets are closed. | `[ ]` |
+| **NTS-04** | Monthly Net Report | Click **Monthly Report** in the **ARRL Radiograms** panel, select current month, preview, validate checkbox, and save. | Totals for sessions, check-ins, traffic listed/handled, and operator-hours accurately match logged nets for that month. | `[ ]` |
 
 ---
 
@@ -120,7 +120,7 @@ Use this test plan for every release candidate (`v0.3.0+`). Copy a fresh checkli
 | **ROS-01** | Roster CRUD & Quick Check-In | Open **Roster** (`Alt+R`). Add a new operator using **Lookup**, set Preferred Name, Spotter ID, RACES ID, save; click **Check In** while a net is open. | Operator appears immediately in active net log with saved preferred name and IDs. | `[ ]` |
 | **ROS-02** | Roster CSV Export & Import | Click **Export CSV**, inspect file in a spreadsheet/editor (verify leading `=`, `+`, `-`, `@` formulas are safely neutralized), then **Import CSV** with a new row. | New operator imports cleanly with toast summary; existing operators update without duplicates. | `[ ]` |
 | **SCR-01** | Multiple On-Air Scripts & Zoom | Open **Scripts** (`Alt+P`), switch between scripts, adjust zoom (`-` / `+`), create/edit a custom script in Preferences, and mark it Default. | Custom script loads cleanly in the reader panel and remembers zoom/default selection after reload. | `[ ]` |
-| **DOCK-01** | 5-Zone Docking & Resizers | Open **Panels** (`Alt+L`). Toggle Scripts, Radiograms, NTS History, and Roster across **Left / Right / Top / Bottom** docks; drag splitter handles to resize; toggle VFO & shortcut footer visibility. | All panels reposition smoothly without clipping or overlapping; layout persists after full page reload. | `[ ]` |
+| **DOCK-01** | 5-Zone Docking & Resizers | Open **Panels** (`Alt+L`). Toggle Net Sessions, Scripts, Radiograms, and Roster across **Left / Right / Top / Bottom** docks; drag splitter handles to resize; toggle VFO & shortcut footer visibility. | All panels reposition smoothly without clipping or overlapping; layout persists after full page reload. | `[ ]` |
 
 ---
 

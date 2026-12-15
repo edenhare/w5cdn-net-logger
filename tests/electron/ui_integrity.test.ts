@@ -108,6 +108,8 @@ describe("Static UI integrity, theme hygiene, and JS safety", () => {
       expect(html).toContain(`id="${id}"`);
     }
     expect(html).not.toContain('id="netsDrawerBackdrop"');
+    expect(html).not.toContain('id="btnOpenNtsHistory"');
+    expect(html).not.toContain('id="panelNtsHistory"');
     expect(html).toContain('id="panelNets" data-panel-id="nets"');
 
     const prefTabOpStart = html.indexOf('id="prefTabOperator"');
