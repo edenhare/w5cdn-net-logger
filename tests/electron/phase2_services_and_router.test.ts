@@ -1009,4 +1009,82 @@ describe("Electron Phase 2 Full Router & Services Parity", () => {
     expect(fixedCi.qth).toBe("Athens, TX");
     expect(fixedCi.grid).toBe("EM22AB");
   });
+
+  it("allows adding, renaming, editing, and removing net types in preferences with validation", async () => {
+    const r = new ApiRouter(db, { env: { OPERATOR_CALL: "W5CDN" } });
+
+    // Empty net_type_defaults must be rejected with 422
+    const emptyRes = await r.dispatch({
+      method: "PUT",
+      path: "/api/preferences",
+      body: { net_type_defaults: {} },
+    });
+    expect(emptyRes.status).toBe(422);
+
+    // Case-insensitive duplicate net type names must be rejected with 422
+    const dupeRes = await r.dispatch({
+      method: "PUT",
+      path: "/api/preferences",
+      body: {
+        net_type_defaults: {
+          "ARES Net": { name: "County ARES Net", frequency: "147.000", mode: "FM" },
+          "ares net": { name: "Duplicate ARES", frequency: "146.940", mode: "FM" },
+        },
+      },
+    });
+    expect(dupeRes.status).toBe(422);
+
+    // Save custom/renamed net types (replacing defaults cleanly and inferring band when omitted)
+    const saveRes = await r.dispatch({
+      method: "PUT",
+      path: "/api/preferences",
+      body: {
+        net_type_defaults: {
+          "ARES Net": {
+            name: "Smith County ARES Net",
+            frequency: "147.000",
+            band: "2m",
+            mode: "FM",
+            tone_offset: "PL 100.0 Hz, +0.600",
+          },
+          "CERT Net": {
+            name: "Weekly CERT Activation",
+            frequency: "444.500",
+            band: "",
+            mode: "fm",
+            tone_offset: "PL 123.0 Hz, +5.000",
+          },
+        },
+      },
+    });
+    expect(saveRes.status).toBe(200);
+    const savedDefs = (saveRes.body as { net_type_defaults: Record<string, { name: string; frequency: string; band: string; mode: string; tone_offset: string }> }).net_type_defaults;
+    expect(Object.keys(savedDefs)).toEqual(["ARES Net", "CERT Net"]);
+    expect(savedDefs["ARES Net"].name).toBe("Smith County ARES Net");
+    expect(savedDefs["CERT Net"].band).toBe("70cm");
+    expect(savedDefs["CERT Net"].mode).toBe("FM");
+
+    // Re-reading preferences preserves exact user-defined net types
+    const reloadedDefs = (
+      (await r.dispatch({ method: "GET", path: "/api/preferences" })).body as {
+        net_type_defaults: Record<string, { name: string; frequency: string; band: string }>;
+      }
+    ).net_type_defaults;
+    expect(Object.keys(reloadedDefs)).toEqual(["ARES Net", "CERT Net"]);
+
+    // Starting a net with the custom net type persists cleanly
+    const customNetRes = await r.dispatch({
+      method: "POST",
+      path: "/api/nets",
+      body: {
+        name: "Weekly CERT Activation",
+        net_type: "CERT Net",
+        frequency: "444.500",
+        mode: "FM",
+      },
+    });
+    expect(customNetRes.status).toBe(201);
+    expect((customNetRes.body as { net_type: string; band: string }).net_type).toBe("CERT Net");
+    expect((customNetRes.body as { net_type: string; band: string }).band).toBe("70cm");
+  });
 });

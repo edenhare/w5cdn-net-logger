@@ -106,24 +106,51 @@ function parseJsonObject(raw: unknown): Record<string, unknown> {
   return {};
 }
 
+function cloneDefaultNetTypeDefaults(): Record<string, NetTypeDefaultEntry> {
+  const out: Record<string, NetTypeDefaultEntry> = {};
+  for (const [netType, defaults] of Object.entries(DEFAULT_NET_TYPE_DEFAULTS)) {
+    out[netType] = { ...defaults };
+  }
+  return out;
+}
+
 /**
- * Sanitizes net type defaults.
+ * Sanitizes net type defaults, preserving user-added, renamed, and reordered net types.
  * @param raw — raw input parameter.
  */
 export function sanitizeNetTypeDefaults(raw: unknown): Record<string, NetTypeDefaultEntry> {
   const data = parseJsonObject(raw);
+  const entries = Object.entries(data);
+  if (entries.length === 0) {
+    return cloneDefaultNetTypeDefaults();
+  }
   const out: Record<string, NetTypeDefaultEntry> = {};
-  for (const [netType, defaults] of Object.entries(DEFAULT_NET_TYPE_DEFAULTS)) {
-    const entry = parseJsonObject(data[netType]);
-    const freq = String(entry.frequency ?? defaults.frequency).trim().slice(0, 60);
-    let band = String(entry.band ?? defaults.band).trim().slice(0, 20);
+  const seenLower = new Set<string>();
+  for (const [rawKey, rawVal] of entries) {
+    if (Object.keys(out).length >= 50) break;
+    const netType = cleanSingleLine(rawKey, 60);
+    if (!netType) continue;
+    const lower = netType.toLowerCase();
+    if (seenLower.has(lower)) continue;
+    seenLower.add(lower);
+
+    const defaults = DEFAULT_NET_TYPE_DEFAULTS[netType] || {
+      name: "",
+      frequency: "",
+      band: "",
+      mode: "FM",
+      tone_offset: "",
+    };
+    const entry = parseJsonObject(rawVal);
+    const freq = cleanSingleLine(entry.frequency ?? defaults.frequency, 60);
+    let band = cleanSingleLine(entry.band ?? defaults.band, 20);
     if (freq && !band) band = inferBandFromFreq(freq);
-    const mode = String(entry.mode ?? defaults.mode).trim().toUpperCase().slice(0, 20) || "FM";
-    const tone = String(entry.tone_offset ?? defaults.tone_offset).trim().slice(0, 60);
-    const name = String(entry.name ?? defaults.name).trim().slice(0, 160);
+    const mode = cleanSingleLine(entry.mode ?? defaults.mode, 20).toUpperCase() || "FM";
+    const tone = cleanSingleLine(entry.tone_offset ?? defaults.tone_offset, 60);
+    const name = cleanSingleLine(entry.name ?? defaults.name, 160);
     out[netType] = { name, frequency: freq, band, mode, tone_offset: tone };
   }
-  return out;
+  return Object.keys(out).length > 0 ? out : cloneDefaultNetTypeDefaults();
 }
 
 /**
@@ -948,13 +975,22 @@ export function updatePreferences(
     db.setSetting("nws_contact", JSON.stringify(sanitizeNwsContact(merged)), now);
   }
   if (payload.net_type_defaults !== undefined) {
-    const cur = sanitizeNetTypeDefaults(stored.net_type_defaults);
     const incoming = parseJsonObject(payload.net_type_defaults);
-    const merged: Record<string, unknown> = { ...cur };
-    for (const [k, v] of Object.entries(incoming)) {
-      merged[k] = { ...(cur[k] || {}), ...parseJsonObject(v) };
+    const validKeys = Object.keys(incoming)
+      .map((k) => cleanSingleLine(k, 60))
+      .filter(Boolean);
+    if (validKeys.length === 0) {
+      throw new ApiError(422, "At least one net type is required");
     }
-    db.setSetting("net_type_defaults", JSON.stringify(sanitizeNetTypeDefaults(merged)), now);
+    const lowerSet = new Set<string>();
+    for (const key of validKeys) {
+      const lower = key.toLowerCase();
+      if (lowerSet.has(lower)) {
+        throw new ApiError(422, `Duplicate net type: "${key}"`);
+      }
+      lowerSet.add(lower);
+    }
+    db.setSetting("net_type_defaults", JSON.stringify(sanitizeNetTypeDefaults(incoming)), now);
   }
   const prevEffectiveDr = (() => {
     const localDr = sanitizeDigitalRouting(stored.digital_routing);
