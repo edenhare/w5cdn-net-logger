@@ -26,6 +26,7 @@ import {
   applyGitUpdate,
   applyStandaloneUpdate,
   checkForUpdate,
+  cleanupUpdateStaging,
   isTrustedDesktopIpcSender,
   loadSuiteWindowState,
   sanitizeHttpUrl,
@@ -267,6 +268,7 @@ async function createWindow(): Promise<void> {
   });
   loadConfigFile(path.join(dataDir, "config.txt"));
   loadConfigFile(path.join(dataDir, ".env"));
+  cleanupUpdateStaging(dataDir);
   fs.mkdirSync(radiogramsDir, { recursive: true });
   fs.mkdirSync(outboxDir, { recursive: true });
   loadConfigFile(path.join(sharedDir, "config.txt"));
