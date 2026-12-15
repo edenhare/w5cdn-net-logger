@@ -48,6 +48,7 @@
       };
 
       const DEFAULT_PANEL_LAYOUT = {
+        nets: { visible: false, position: "left" },
         scripts: { visible: false, position: "right" },
         radiograms: { visible: false, position: "right" },
         ntsHistory: { visible: false, position: "right" },
@@ -58,6 +59,7 @@
 
       const LAYOUT_PRESETS = {
         standard: {
+          nets: { visible: false, position: "left" },
           scripts: { visible: true, position: "right" },
           radiograms: { visible: false, position: "right" },
           ntsHistory: { visible: false, position: "right" },
@@ -66,6 +68,7 @@
           footer: { visible: true },
         },
         nts: {
+          nets: { visible: false, position: "left" },
           scripts: { visible: true, position: "top" },
           radiograms: { visible: true, position: "right" },
           ntsHistory: { visible: true, position: "left" },
@@ -74,6 +77,7 @@
           footer: { visible: true },
         },
         skywarn: {
+          nets: { visible: false, position: "left" },
           scripts: { visible: true, position: "top" },
           radiograms: { visible: false, position: "right" },
           ntsHistory: { visible: false, position: "right" },
@@ -82,6 +86,7 @@
           footer: { visible: true },
         },
         minimal: {
+          nets: { visible: false, position: "left" },
           scripts: { visible: false, position: "right" },
           radiograms: { visible: false, position: "right" },
           ntsHistory: { visible: false, position: "right" },
@@ -92,6 +97,7 @@
       };
 
       const DOCKABLE_PANELS = {
+        nets: "panelNets",
         scripts: "panelScripts",
         radiograms: "panelRadiograms",
         ntsHistory: "panelNtsHistory",
@@ -259,6 +265,7 @@
         });
 
         // Update left rail active indicators for dockable panels
+        $("btnToggleSidebar")?.classList.toggle("active", Boolean(clean.nets.visible));
         $("btnToggleScript")?.classList.toggle("active", Boolean(clean.scripts.visible));
         $("btnOpenRadiograms")?.classList.toggle("active", Boolean(clean.radiograms.visible));
         $("btnOpenNtsHistory")?.classList.toggle("active", Boolean(clean.ntsHistory.visible));
@@ -310,6 +317,9 @@
         }
 
         // Hydrate panel data when newly shown
+        if (clean.nets.visible && !prev.nets.visible) {
+          renderNetsList();
+        }
         if (clean.scripts.visible && !prev.scripts.visible) {
           renderScriptReader();
         }
@@ -354,6 +364,11 @@
         const willShow = forceVisible === null ? !next[panelKey].visible : Boolean(forceVisible);
         next[panelKey] = { ...next[panelKey], visible: willShow };
         savePanelLayout(next, true);
+        if (panelKey === "nets" && willShow) {
+          setTimeout(() => {
+            if (state.prefs.panel_layout?.nets?.visible) $("netsSearch")?.focus();
+          }, 40);
+        }
         if (panelKey === "roster" && willShow) {
           setTimeout(() => {
             if (state.prefs.panel_layout?.roster?.visible) $("rosterSearch")?.focus();
@@ -1666,32 +1681,6 @@
           state.activeNet = null;
           renderActiveNet();
         }
-      }
-
-      /**
-       * Opens nets drawer.
-       */
-      function openNetsDrawer() {
-        $("netsDrawerBackdrop").classList.remove("hidden");
-        $("btnToggleSidebar").classList.add("active");
-        renderNetsList();
-        setTimeout(() => $("netsSearch")?.focus(), 40);
-      }
-
-      /**
-       * Closes nets drawer.
-       */
-      function closeNetsDrawer() {
-        $("netsDrawerBackdrop").classList.add("hidden");
-        $("btnToggleSidebar").classList.remove("active");
-      }
-
-      /**
-       * Toggles nets drawer.
-       */
-      function toggleNetsDrawer() {
-        if ($("netsDrawerBackdrop").classList.contains("hidden")) openNetsDrawer();
-        else closeNetsDrawer();
       }
 
       /**
@@ -4700,7 +4689,6 @@
         const src = (state.nets || []).find((n) => n.id === netId)
           || (state.activeNet && state.activeNet.id === netId ? state.activeNet : null);
         if (!src) return;
-        closeNetsDrawer();
         requestNewNet(null, src);
       }
 
@@ -5299,7 +5287,6 @@
       // -----------------------------------------------------------------------
       function closeAllModals() {
         if (!$("prefsModalBackdrop").classList.contains("hidden")) applyVisualPrefs(state.prefs);
-        closeNetsDrawer();
         [
           "prefsModalBackdrop", "openNetWarnBackdrop", "netModalBackdrop", "editCheckinBackdrop",
           "quickNoteBackdrop", "radiogramViewBackdrop", "radiogramEditorBackdrop", "monthlyReportBackdrop",
@@ -5313,7 +5300,6 @@
        */
       function anyOverlayOpen() {
         return [
-          "netsDrawerBackdrop",
           "prefsModalBackdrop", "openNetWarnBackdrop", "netModalBackdrop", "editCheckinBackdrop",
           "quickNoteBackdrop", "radiogramViewBackdrop", "radiogramEditorBackdrop", "monthlyReportBackdrop",
           "panelsModalBackdrop", "netReportBackdrop", "nwsReportBackdrop", "ncsHandoffBackdrop",
@@ -5359,24 +5345,13 @@
        * Binds events.
        */
       function bindEvents() {
-        $("btnToggleSidebar").addEventListener("click", toggleNetsDrawer);
-        $("btnCloseNetsDrawer").addEventListener("click", closeNetsDrawer);
-        $("netsDrawerBackdrop").addEventListener("click", (e) => {
-          if (e.target === $("netsDrawerBackdrop")) closeNetsDrawer();
-        });
+        $("btnToggleSidebar").addEventListener("click", () => togglePanel("nets"));
         $("netsSearch").addEventListener("input", () => {
           state.netsSearchQuery = $("netsSearch").value;
           renderNetsList();
         });
-        $("btnPanelsOpenNets").addEventListener("click", () => {
-          $("panelsModalBackdrop").classList.add("hidden");
-          openNetsDrawer();
-        });
         $("btnNewNet").addEventListener("click", () => requestNewNet());
-        $("btnSidebarNewNet").addEventListener("click", () => {
-          closeNetsDrawer();
-          requestNewNet();
-        });
+        $("btnSidebarNewNet").addEventListener("click", () => requestNewNet());
         $("btnWarnCancelNewNet").addEventListener("click", () => {
           state.pendingNewNetPreset = null;
           state.pendingCloneNet = null;
@@ -5978,7 +5953,6 @@
           }
           const card = e.target.closest(".net-card");
           if (card) {
-            closeNetsDrawer();
             selectNet(Number(card.dataset.netId));
           }
         });
@@ -6667,7 +6641,7 @@
 
           if (e.altKey && lower === "s") {
             e.preventDefault();
-            toggleNetsDrawer();
+            togglePanel("nets");
             return;
           }
 

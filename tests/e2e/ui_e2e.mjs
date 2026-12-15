@@ -221,10 +221,20 @@ async function run() {
     await page.waitForSelector("#deleteNetBackdrop", { state: "hidden" });
     await page.waitForSelector("#emptyWorkspace:not(.hidden)");
     await page.click("#btnToggleSidebar");
-    await page.waitForSelector("#netsDrawerBackdrop:not(.hidden)");
+    await page.waitForSelector("#panelNets:not(.hidden)");
+    assert.ok(
+      await page.$eval("#panelNets", (el) => el.classList.contains("dock-panel") && Boolean(el.closest("#dockLeft"))),
+      "Net Sessions should open as a dockable panel in #dockLeft, not a backdrop drawer"
+    );
     assert.ok(!(await page.textContent("#netsList")).includes("Aborted E2E Net"), "Deleted aborted net should be removed from Net Sessions list");
     await page.locator("#netsList .net-card").first().click();
     await page.waitForSelector("#activeNetWorkspace:not(.hidden)");
+    // Verify docking Net Sessions to right and hiding via panel close button
+    await page.click('[data-panel-dock="nets:right"]');
+    assert.ok(await page.$eval("#panelNets", (el) => Boolean(el.closest("#dockRight"))), "Net Sessions panel should dock to right zone");
+    await page.click('[data-panel-dock="nets:left"]');
+    await page.click('[data-panel-hide="nets"]');
+    await page.waitForSelector("#panelNets", { state: "hidden" });
 
     // 4. Open-Net Warning modal when attempting to start another net while one is open (NET-06)
     await page.click("#btnNewNet");
@@ -579,12 +589,13 @@ async function run() {
     await page.waitForSelector("#emptyWorkspace:not(.hidden)");
 
     await page.click("#btnToggleSidebar");
-    await page.waitForSelector("#netsDrawerBackdrop:not(.hidden)");
+    await page.waitForSelector("#panelNets:not(.hidden)");
     await page.fill("#netsSearch", "RACES");
-    assert.ok((await page.textContent("#netsList")).includes("E2E Smith County RACES Net"), "Nets drawer search should match closed net");
+    assert.ok((await page.textContent("#netsList")).includes("E2E Smith County RACES Net"), "Net Sessions panel search should match closed net");
     await page.click("#netsList .net-card");
-    await page.waitForSelector("#netsDrawerBackdrop", { state: "hidden" });
     await page.waitForFunction(() => document.getElementById("netClosedPill")?.textContent?.trim() === "CLOSED");
+    await page.click("#btnToggleSidebar");
+    await page.waitForSelector("#panelNets", { state: "hidden" });
 
     await page.click("#btnCloseReopenNet");
     await page.waitForFunction(() => document.getElementById("netClosedPill")?.textContent?.trim() === "OPEN");

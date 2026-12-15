@@ -1110,38 +1110,6 @@ button, input, select, textarea {
   justify-content: center;
 }
 
-/* Left-Rail Slide-Out Drawer: Net Sessions (Historical & Active) */
-.nets-rail-backdrop {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: var(--rail-w);
-  right: 0;
-  z-index: 30;
-  background: var(--backdrop);
-  display: flex;
-  justify-content: flex-start;
-}
-
-.nets-rail-drawer {
-  width: clamp(270px, 28vw, 360px);
-  max-width: 92%;
-  height: 100%;
-  background: var(--bg-panel);
-  border-right: 1px solid var(--border-strong);
-  box-shadow: var(--shadow-drawer);
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  overflow: hidden;
-}
-
-.nets-drawer-search {
-  padding: 8px 10px;
-  border-bottom: 1px solid var(--border);
-  background: var(--bg-panel);
-}
-
 /* Sidebar: Nets List */
 .sidebar {
   display: flex;
@@ -1172,9 +1140,9 @@ button, input, select, textarea {
 
 .nets-list {
   flex: 1;
-  min-height: 0;
+  min-height: 90px;
   overflow: auto;
-  padding: 8px;
+  padding-right: 2px;
   display: flex;
   flex-direction: column;
   gap: 6px;
