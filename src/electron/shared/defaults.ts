@@ -209,7 +209,6 @@ export const DEFAULT_PANEL_LAYOUT: Record<string, PanelLayoutEntry> = {
   nets: { visible: false, position: "left" },
   scripts: { visible: false, position: "right" },
   radiograms: { visible: false, position: "right" },
-  ntsHistory: { visible: false, position: "right" },
   roster: { visible: false, position: "right" },
   vfo: { visible: true },
   footer: { visible: true },

@@ -88,4 +88,4 @@ It is engineered for high-tempo directed nets (ARES, RACES, Skywarn, ARRL NTS tr
 - **How to Achieve It:**
   - **FEMA ICS-214:** Click **ICS-214** in the net header (or inside **Net Report**) to print or download a complete FEMA ICS-214 Activity Log including operator-hours, Spotter IDs, RACES IDs, and chronological check-in/traffic events.
   - **CSV / ADIF / Net Summary:** Click **Report & Share** in the net header to copy, print, email, or save the unified chronological Net Report, or click **CSV** / **ADIF** to export spreadsheet or ADIF 3.1.4 (`.adi`) files.
-  - **Monthly NTS Net Report:** Open the **NTS History** panel (`Alt+H`) and click **Monthly Report** to auto-tally the month's net sessions, check-ins, operator-hours, and traffic count into an official ARRL Radiogram report to your Section Traffic Manager.
+  - **Monthly NTS Net Report:** Open the **ARRL Radiograms** panel (`Alt+G`) and click **Monthly Report** to auto-tally the month's net sessions, check-ins, operator-hours, and traffic count into an official ARRL Radiogram report to your Section Traffic Manager.

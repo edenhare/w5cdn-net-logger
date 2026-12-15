@@ -51,7 +51,6 @@
         nets: { visible: false, position: "left" },
         scripts: { visible: false, position: "right" },
         radiograms: { visible: false, position: "right" },
-        ntsHistory: { visible: false, position: "right" },
         roster: { visible: false, position: "right" },
         vfo: { visible: true },
         footer: { visible: true },
@@ -62,7 +61,6 @@
           nets: { visible: false, position: "left" },
           scripts: { visible: true, position: "right" },
           radiograms: { visible: false, position: "right" },
-          ntsHistory: { visible: false, position: "right" },
           roster: { visible: false, position: "right" },
           vfo: { visible: true },
           footer: { visible: true },
@@ -71,7 +69,6 @@
           nets: { visible: false, position: "left" },
           scripts: { visible: true, position: "top" },
           radiograms: { visible: true, position: "right" },
-          ntsHistory: { visible: true, position: "left" },
           roster: { visible: false, position: "right" },
           vfo: { visible: true },
           footer: { visible: true },
@@ -80,7 +77,6 @@
           nets: { visible: false, position: "left" },
           scripts: { visible: true, position: "top" },
           radiograms: { visible: false, position: "right" },
-          ntsHistory: { visible: false, position: "right" },
           roster: { visible: false, position: "right" },
           vfo: { visible: true },
           footer: { visible: true },
@@ -89,7 +85,6 @@
           nets: { visible: false, position: "left" },
           scripts: { visible: false, position: "right" },
           radiograms: { visible: false, position: "right" },
-          ntsHistory: { visible: false, position: "right" },
           roster: { visible: false, position: "right" },
           vfo: { visible: true },
           footer: { visible: false },
@@ -100,7 +95,6 @@
         nets: "panelNets",
         scripts: "panelScripts",
         radiograms: "panelRadiograms",
-        ntsHistory: "panelNtsHistory",
         roster: "panelRoster",
       };
 
@@ -174,7 +168,6 @@
         editingScriptId: null,
         scriptZoomPct: 100,
         radiograms: [],
-        ntsHistory: null,
         monthlyReportPreview: null,
         nwsReport: null,
         nwsKnownAlertIds: new Set(),
@@ -268,7 +261,6 @@
         $("btnToggleSidebar")?.classList.toggle("active", Boolean(clean.nets.visible));
         $("btnToggleScript")?.classList.toggle("active", Boolean(clean.scripts.visible));
         $("btnOpenRadiograms")?.classList.toggle("active", Boolean(clean.radiograms.visible));
-        $("btnOpenNtsHistory")?.classList.toggle("active", Boolean(clean.ntsHistory.visible));
         $("btnOpenRoster")?.classList.toggle("active", Boolean(clean.roster.visible));
 
         // Update in-net script reader button text
@@ -325,9 +317,6 @@
         }
         if (clean.radiograms.visible && !prev.radiograms.visible) {
           syncRadiogramsPanel();
-        }
-        if (clean.ntsHistory.visible && !prev.ntsHistory.visible) {
-          loadNtsHistory();
         }
         if (clean.roster.visible && !prev.roster.visible) {
           loadRoster($("rosterSearch")?.value.trim() || "");
@@ -1640,7 +1629,6 @@
           applySavedPrefs(saved);
           resetSecretInputs();
           renderRadiogramsList();
-          if (state.prefs.panel_layout?.ntsHistory?.visible) renderNtsHistory();
           $("prefsModalBackdrop").classList.add("hidden");
           toast("Preferences saved", "success");
         } catch (err) {
@@ -4051,7 +4039,7 @@
               ${(wlOn || pktOn) ? `<button type="button" class="btn btn-xs" data-rg-action="digital" title="Open dispatch preview, routing options &amp; transcript">${escHtml(digLabel)}</button>` : ""}
               ${!isNetReport ? `<button type="button" class="btn btn-xs" data-rg-action="book" title="Duplicate message text for the next addressee (NTS Book traffic)">Book Copy</button>` : ""}
               <button type="button" class="btn btn-xs" data-rg-action="edit">Edit / Relay</button>
-              ${(!isNetReport && !isCancelled) ? `<button type="button" class="btn btn-amber btn-xs" data-rg-action="cancel" title="Mark radiogram as CANCELLED (preserved in NTS history)">Cancel</button>` : ""}
+              ${(!isNetReport && !isCancelled) ? `<button type="button" class="btn btn-amber btn-xs" data-rg-action="cancel" title="Mark radiogram as CANCELLED (preserved in archive)">Cancel</button>` : ""}
             </div>
           </div>
         `;
@@ -4074,17 +4062,7 @@
        * @param id — ID input parameter.
        */
       function findRadiogramById(id) {
-        const direct = state.radiograms.find((item) => item.id === id);
-        if (direct) return direct;
-        if (state.ntsHistory && Array.isArray(state.ntsHistory.months)) {
-          for (const grp of state.ntsHistory.months) {
-            const rep = (grp.net_reports || []).find((item) => item.id === id);
-            if (rep) return rep;
-            const reg = (grp.radiograms || []).find((item) => item.id === id);
-            if (reg) return reg;
-          }
-        }
-        return null;
+        return state.radiograms.find((item) => item.id === id) || null;
       }
 
       /**
@@ -4180,11 +4158,10 @@
             toast("Could not copy radiogram text", "error");
           }
         } else if (action === "cancel") {
-          if (!confirm(`Mark ARRL Radiogram NR ${rg.msg_number} as CANCELLED?\n\nIt will remain archived in NTS History.`)) return;
+          if (!confirm(`Mark ARRL Radiogram NR ${rg.msg_number} as CANCELLED?\n\nIt will remain archived in your radiograms folder.`)) return;
           try {
             await api(`/api/radiograms/${rg.id}/cancel`, { method: "POST" });
             await loadRadiograms();
-            if (state.prefs.panel_layout?.ntsHistory?.visible) await loadNtsHistory();
             if (state.activeNet) {
               state.activeNet = await api(`/api/nets/${state.activeNet.id}`);
               $("netRgCount").textContent = String(state.activeNet.radiogram_count || 0);
@@ -4196,75 +4173,6 @@
             toast(err.message, "error");
           }
         }
-      }
-
-      // -----------------------------------------------------------------------
-      // NTS History Panel (Grouped by Month)
-      // -----------------------------------------------------------------------
-      async function loadNtsHistory() {
-        const params = new URLSearchParams();
-        const st = $("ntsHistoryStatus")?.value || "";
-        const q = ($("ntsHistorySearch")?.value || "").trim();
-        if (st) params.set("status", st);
-        if (q) params.set("q", q);
-        const qs = params.toString();
-        try {
-          state.ntsHistory = await api(`/api/radiograms/history${qs ? `?${qs}` : ""}`);
-          renderNtsHistory();
-        } catch (err) {
-          toast(`Could not load NTS history: ${err.message}`, "error");
-        }
-      }
-
-      /**
-       * Renders NTS history.
-       */
-      function renderNtsHistory() {
-        const data = state.ntsHistory;
-        const container = $("ntsHistoryList");
-        const totalsEl = $("ntsHistoryTotals");
-        if (!data) return;
-
-        totalsEl.textContent = `${data.total_messages} msgs • ${data.total_net_reports} reports • ${data.total_cancelled} cancelled`;
-
-        if (!data.months || !data.months.length) {
-          container.innerHTML = `<div style="text-align:center; padding:28px 16px; color:var(--text-muted);">No historical NTS radiograms match this filter yet.</div>`;
-          return;
-        }
-
-        container.innerHTML = data.months.map((grp, idx) => {
-          const hasReport = (grp.net_reports || []).length > 0;
-          const reportBadge = hasReport
-            ? `<span class="pill pill-net-report">REPORT FILED</span>`
-            : grp.month_completed
-              ? `<span class="pill" style="border:1px solid var(--accent-amber); color:var(--accent-amber-text); background:var(--accent-amber-bg);">REPORT PENDING</span>`
-              : `<span class="pill" style="border:1px solid var(--border-strong); background:var(--bg-input);">IN PROGRESS</span>`;
-          const cardsHtml = [
-            ...(grp.net_reports || []).map(renderRadiogramCard),
-            ...(grp.radiograms || []).map(renderRadiogramCard),
-          ].join("");
-          return `
-            <details class="nts-month-group"${idx < 2 ? " open" : ""}>
-              <summary class="nts-month-summary">
-                <div class="nts-month-title">
-                  <span class="nts-month-caret">▸</span>
-                  <span class="mono">${escHtml(grp.month_label)}</span>
-                  <span class="mono" style="font-size:0.82em; color:var(--text-muted);">(${escHtml(grp.month)})</span>
-                  ${reportBadge}
-                </div>
-                <div class="nts-month-meta">
-                  <span class="pill pill-rg mono">${grp.messages_count} msg${grp.messages_count === 1 ? "" : "s"}</span>
-                  ${grp.cancelled_count > 0 ? `<span class="pill pill-cancelled mono">${grp.cancelled_count} canc</span>` : ""}
-                  <span class="mono" style="color:var(--text-muted);">${grp.sessions_count} net${grp.sessions_count === 1 ? "" : "s"} • ${Number(grp.operator_hours || 0).toFixed(1)}h</span>
-                  <button type="button" class="btn btn-xs" data-open-month-report="${escHtml(grp.month)}" title="View or prepare Monthly Net Report for ${escHtml(grp.month)}">Report</button>
-                </div>
-              </summary>
-              <div class="nts-month-body">
-                ${cardsHtml || `<div style="color:var(--text-muted); font-size:0.86em;">No radiograms in this month.</div>`}
-              </div>
-            </details>
-          `;
-        }).join("");
       }
 
       // -----------------------------------------------------------------------
@@ -4437,7 +4345,6 @@
           toast(`Saved permanent Monthly Net Report NR ${saved.msg_number} for ${payload.month}`, "success");
           await loadMonthlyReportPreview(payload.month);
           await loadRadiograms();
-          if (state.prefs.panel_layout?.ntsHistory?.visible) await loadNtsHistory();
         } catch (err) {
           toast(`Monthly Report error: ${err.message}`, "error");
         }
@@ -4554,7 +4461,6 @@
             $("radiogramEditorBackdrop").classList.add("hidden");
           }
           await loadRadiograms();
-          if (state.prefs.panel_layout?.ntsHistory?.visible) await loadNtsHistory();
           if (state.activeNet) {
             state.activeNet = await api(`/api/nets/${state.activeNet.id}`);
             $("netRgCount").textContent = String(state.activeNet.radiogram_count || 0);
@@ -4954,9 +4860,6 @@
           if (state.prefs.panel_layout?.radiograms?.visible) {
             syncRadiogramsPanel();
           }
-          if (state.prefs.panel_layout?.ntsHistory?.visible) {
-            loadNtsHistory();
-          }
           toast(`Deleted net "${netName}"`, "success");
         } catch (err) {
           toast(`Delete net failed: ${err.message}`, "error");
@@ -5032,7 +4935,6 @@
           state.activeNet = null;
           await loadNets();
           await loadRadiograms();
-          if (state.prefs.panel_layout?.ntsHistory?.visible) await loadNtsHistory();
           if (state.prefs.panel_layout?.roster?.visible) await loadRoster("");
         } catch (err) {
           showErrorDialog("Backup Restore Failed", err.message || String(err), "Preferences -> Backup & Restore");
@@ -5219,7 +5121,6 @@
           if (res.ok) {
             toast(res.message || `Pushed NR ${rg.msg_number} via ${mode}`, "success");
             await loadRadiograms();
-            if (state.prefs.panel_layout?.ntsHistory?.visible) await loadNtsHistory();
           } else {
             toast(res.message || `Push failed for NR ${rg.msg_number}`, "error");
             await openDigitalSendModal(rg);
@@ -5311,7 +5212,6 @@
           if (res.ok) {
             toast(res.message || `Pushed via ${mode}`, "success");
             await loadRadiograms();
-            if (state.prefs.panel_layout?.ntsHistory?.visible) await loadNtsHistory();
           } else {
             toast(res.message || "Push failed", "error");
           }
@@ -5651,7 +5551,6 @@
           openNetModal(null, preset, cloneSource ? "netFormNcs" : "netFormName", cloneSource);
         });
         $("btnOpenRadiograms").addEventListener("click", () => togglePanel("radiograms"));
-        $("btnOpenNtsHistory").addEventListener("click", () => togglePanel("ntsHistory"));
         $("btnNetRadiograms").addEventListener("click", () => {
           const isOpen = Boolean(state.prefs.panel_layout?.radiograms?.visible);
           if (!isOpen && state.activeNet) state.rgScope = "net";
@@ -6118,16 +6017,7 @@
           loadRadiograms();
         });
         $("rgFilterStatus").addEventListener("change", loadRadiograms);
-        $("btnRgOpenHistory").addEventListener("click", () => togglePanel("ntsHistory", true));
         $("btnMonthlyRgReport").addEventListener("click", () => openMonthlyReportModal(""));
-        $("btnHistoryMonthlyReport").addEventListener("click", () => openMonthlyReportModal(""));
-        $("btnRefreshNtsHistory").addEventListener("click", loadNtsHistory);
-        $("ntsHistoryStatus").addEventListener("change", loadNtsHistory);
-        let ntsHistorySearchTimer = null;
-        $("ntsHistorySearch").addEventListener("input", () => {
-          clearTimeout(ntsHistorySearchTimer);
-          ntsHistorySearchTimer = setTimeout(loadNtsHistory, 180);
-        });
         $("btnNewRadiogram").addEventListener("click", () => openRadiogramEditor(null));
         $("btnExportNetRadiograms").addEventListener("click", () => downloadExport("radiograms"));
 
@@ -6158,21 +6048,6 @@
         $("monthlyReportForm").addEventListener("submit", handleMonthlyReportSubmit);
 
         $("radiogramsList").addEventListener("click", async (e) => {
-          const btn = e.target.closest("[data-rg-action]");
-          if (!btn) return;
-          const card = btn.closest("[data-rg-id]");
-          const rg = findRadiogramById(Number(card.dataset.rgId));
-          await handleRadiogramCardAction(rg, btn.dataset.rgAction);
-        });
-
-        $("ntsHistoryList").addEventListener("click", async (e) => {
-          const monthBtn = e.target.closest("[data-open-month-report]");
-          if (monthBtn) {
-            e.preventDefault();
-            e.stopPropagation();
-            openMonthlyReportModal(monthBtn.dataset.openMonthReport || "");
-            return;
-          }
           const btn = e.target.closest("[data-rg-action]");
           if (!btn) return;
           const card = btn.closest("[data-rg-id]");
@@ -6920,12 +6795,6 @@
             return;
           }
 
-          if (e.altKey && lower === "h") {
-            e.preventDefault();
-            togglePanel("ntsHistory");
-            return;
-          }
-
           if (e.altKey && lower === "i") {
             e.preventDefault();
             resetIdTimer(false);
@@ -7161,7 +7030,6 @@
           state.activeNet = null;
           await loadNets();
           if (state.prefs.panel_layout?.radiograms?.visible) await syncRadiogramsPanel();
-          if (state.prefs.panel_layout?.ntsHistory?.visible) await loadNtsHistory();
           if (state.prefs.panel_layout?.roster?.visible) await loadRoster("");
           renderUpdateStatus(null);
           checkAppUpdates(true);

@@ -111,10 +111,6 @@
             <span class="rail-label">NTS</span>
             <span class="rail-badge hidden" id="railRgBadge">0</span>
           </button>
-          <button class="rail-btn" id="btnOpenNtsHistory" title="Toggle NTS History by Month Panel (Alt+H)">
-            <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M8 2v4M16 2v4M3 10h18M8 14h4M8 17h8"/></svg>
-            <span class="rail-label">History</span>
-          </button>
           <button class="rail-btn" id="btnOpenRoster" title="Toggle Operator Roster Panel (Alt+R)">
             <svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M3 19a6 6 0 0 1 12 0"/><circle cx="17" cy="9" r="2.5"/><path d="M16 14a4.5 4.5 0 0 1 5 4.5"/></svg>
             <span class="rail-label">Roster</span>
@@ -466,51 +462,12 @@
                     </select>
                   </div>
                   <div style="display:flex; gap:5px; flex-wrap:wrap;">
-                    <button type="button" class="btn btn-xs" id="btnRgOpenHistory" title="Open NTS History grouped by month (Alt+H)">History</button>
                     <button type="button" class="btn btn-amber btn-xs" id="btnMonthlyRgReport" title="Prepare &amp; validate permanent Monthly Net Report radiogram">Monthly Report</button>
                     <button type="button" class="btn btn-xs" id="btnExportNetRadiograms">Export</button>
                     <button type="button" class="btn btn-primary btn-xs" id="btnNewRadiogram">+ New</button>
                   </div>
                 </div>
                 <div id="radiogramsList" style="flex:1; min-height:90px; overflow:auto; display:flex; flex-direction:column; gap:7px; padding-right:2px;"></div>
-              </div>
-            </aside>
-
-            <!-- Dockable Panel: NTS History (Grouped by Month) -->
-            <aside class="dock-panel hidden" id="panelNtsHistory" data-panel-id="ntsHistory" aria-label="NTS History">
-              <div class="dock-panel-header">
-                <span class="sidebar-title">NTS History (By Month)</span>
-                <div style="display:flex; align-items:center; gap:5px;">
-                  <div class="dock-mini-group" title="Move NTS History panel">
-                    <button type="button" class="dock-mini-btn" data-panel-dock="ntsHistory:left" title="Left">◧</button>
-                    <button type="button" class="dock-mini-btn active" data-panel-dock="ntsHistory:right" title="Right">◨</button>
-                    <button type="button" class="dock-mini-btn" data-panel-dock="ntsHistory:top" title="Top">⬒</button>
-                    <button type="button" class="dock-mini-btn" data-panel-dock="ntsHistory:bottom" title="Bottom">⬓</button>
-                  </div>
-                  <button class="btn btn-ghost btn-xs" data-panel-hide="ntsHistory" title="Hide NTS History Panel (Alt+H)">✕</button>
-                </div>
-              </div>
-              <div class="dock-panel-body">
-                <div class="nts-history-totals">
-                  <div id="ntsHistoryTotals" class="mono">0 msgs • 0 reports • 0 cancelled</div>
-                  <div style="display:flex; gap:5px; align-items:center;">
-                    <button type="button" class="btn btn-amber btn-xs" id="btnHistoryMonthlyReport" title="Prepare Monthly Net Report radiogram">Monthly Report</button>
-                    <button type="button" class="btn btn-ghost btn-xs" id="btnRefreshNtsHistory" title="Refresh NTS History">↻</button>
-                  </div>
-                </div>
-                <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
-                  <input type="search" id="ntsHistorySearch" class="input" style="flex:1; min-width:130px; padding:5px 8px;" placeholder="Search month, NR, callsign, text..." />
-                  <select id="ntsHistoryStatus" class="select" style="width:118px; padding:4px 6px; font-size:0.84em;">
-                    <option value="">All Status</option>
-                    <option value="LISTED">Listed</option>
-                    <option value="ASSIGNED">Assigned</option>
-                    <option value="RELAYED">Relayed</option>
-                    <option value="DELIVERED">Delivered</option>
-                    <option value="BOOKED">Booked</option>
-                    <option value="CANCELLED">Cancelled</option>
-                  </select>
-                </div>
-                <div id="ntsHistoryList" style="flex:1; min-height:90px; overflow:auto; display:flex; flex-direction:column; gap:8px; padding-right:2px;"></div>
               </div>
             </aside>
 
@@ -677,22 +634,6 @@
             <button type="button" class="seg-btn active" data-set-panel-pos="radiograms:right">Right</button>
             <button type="button" class="seg-btn" data-set-panel-pos="radiograms:top">Top</button>
             <button type="button" class="seg-btn" data-set-panel-pos="radiograms:bottom">Bottom</button>
-          </div>
-        </div>
-
-        <div class="panels-grid-row">
-          <div>
-            <div style="font-weight:700;">NTS History</div>
-            <div style="font-size:0.8em; color:var(--text-muted);">Historical radiograms &amp; monthly reports grouped by month</div>
-          </div>
-          <label class="panel-toggle-switch">
-            <input type="checkbox" data-panel-vis="ntsHistory" /> Show
-          </label>
-          <div class="segmented" data-panel-pos-group="ntsHistory">
-            <button type="button" class="seg-btn" data-set-panel-pos="ntsHistory:left">Left</button>
-            <button type="button" class="seg-btn active" data-set-panel-pos="ntsHistory:right">Right</button>
-            <button type="button" class="seg-btn" data-set-panel-pos="ntsHistory:top">Top</button>
-            <button type="button" class="seg-btn" data-set-panel-pos="ntsHistory:bottom">Bottom</button>
           </div>
         </div>
 
@@ -1911,7 +1852,7 @@
         </p>
         <div class="mono" id="deleteNetMeta" style="font-size:0.84em; color:var(--text-secondary); padding:8px 10px; border-radius:var(--radius-sm); background:var(--bg-input); border:1px solid var(--border-strong);"></div>
         <p style="margin:0; font-size:0.86em; color:var(--text-secondary);">
-          This permanently removes the net and its check-in log (useful for aborted or test nets). Any formal ARRL Radiograms logged during this session remain archived in NTS History.
+          This permanently removes the net and its check-in log (useful for aborted or test nets). Any formal ARRL Radiograms logged during this session remain archived in your radiograms folder.
         </p>
       </div>
       <div class="modal-footer">
@@ -1939,7 +1880,6 @@
           <div class="shortcut-item"><span>Configure Panels &amp; Layout</span><span class="kbd">Alt+L</span></div>
           <div class="shortcut-item"><span>Toggle On-Air Scripts Panel</span><span class="kbd">Alt+P</span></div>
           <div class="shortcut-item"><span>Open ARRL Radiograms</span><span class="kbd">Alt+G</span></div>
-          <div class="shortcut-item"><span>Open NTS History (By Month)</span><span class="kbd">Alt+H</span></div>
           <div class="shortcut-item"><span>Open Operator Roster</span><span class="kbd">Alt+R</span></div>
           <div class="shortcut-item"><span>Open Preferences</span><span class="kbd">Alt+,</span></div>
           <div class="shortcut-item"><span>Focus Log Search</span><span class="kbd">Alt+F</span></div>
@@ -2313,7 +2253,7 @@
         <div class="modal-footer" style="justify-content:space-between; flex-wrap:wrap; gap:8px;">
           <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
             <button type="button" class="btn btn-sm" id="btnMrPrint">Print Form</button>
-            <span style="font-size:0.78em; color:var(--text-muted);">Historical radiograms are archived permanently by month in NTS History.</span>
+            <span style="font-size:0.78em; color:var(--text-muted);">Historical radiograms are archived permanently in your shared radiograms folder.</span>
           </div>
           <div style="display:flex; gap:8px;">
             <button type="button" class="btn" data-close-modal="monthlyReportBackdrop">Cancel</button>

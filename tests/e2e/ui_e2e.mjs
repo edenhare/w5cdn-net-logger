@@ -350,10 +350,12 @@ async function run() {
     await page.click('#radiogramForm button[type="submit"]');
     await page.waitForSelector("#radiogramEditorBackdrop", { state: "hidden" });
 
-    // 8. Radiograms Dock Panel, NTS History Dock Panel & Monthly Net Report Modal (NTS-02..NTS-04)
+    // 8. Radiograms Dock Panel & Monthly Net Report Modal (NTS-02..NTS-04; NTS History belongs in NTS Traffic Manager)
     await page.click("#btnOpenRadiograms");
     await page.waitForSelector("#panelRadiograms:not(.hidden)");
     assert.ok((await page.textContent("#radiogramsList")).includes("NR 101"), "Radiograms panel should list NR 101");
+    assert.equal(await page.locator("#btnOpenNtsHistory").count(), 0, "Left rail must not include redundant NTS History button");
+    assert.equal(await page.locator("#panelNtsHistory").count(), 0, "Redundant NTS History panel must be removed from Net Logger");
 
     await page.click("#btnMonthlyRgReport");
     await page.waitForSelector("#monthlyReportBackdrop:not(.hidden)");
@@ -365,11 +367,6 @@ async function run() {
     await page.waitForFunction(() => document.getElementById("mrKpiGrid")?.textContent?.includes("Saved (NR "));
     await page.click('[data-close-modal="monthlyReportBackdrop"]');
     await page.waitForSelector("#monthlyReportBackdrop", { state: "hidden" });
-
-    await page.click("#btnOpenNtsHistory");
-    await page.waitForSelector("#panelNtsHistory:not(.hidden)");
-    await page.waitForFunction(() => document.getElementById("ntsHistoryTotals")?.textContent?.includes("1 reports"));
-    assert.ok((await page.textContent("#ntsHistoryTotals")).includes("1 reports"), "NTS History should show 1 saved monthly report");
 
     // 9. On-Air Scripts Panel & Operator Roster Panel CRUD (SCR-01, ROS-01, ROS-02)
     await page.click("#btnToggleScript");
