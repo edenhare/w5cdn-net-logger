@@ -341,6 +341,7 @@ describe("Electron Phase 2 Full Router & Services Parity", () => {
     expect((await r.dispatch({ method: "POST", path: "/api/client/unload" })).status).toBe(200);
     expect((await r.dispatch({ method: "GET", path: "/api/config" })).status).toBe(200);
     expect((await r.dispatch({ method: "GET", path: "/api/update/check" })).status).toBe(200);
+    expect((await r.dispatch({ method: "GET", path: "/api/update/progress" })).status).toBe(200);
     expect((await r.dispatch({ method: "POST", path: "/api/update/apply" })).status).toBe(200);
     expect((await r.dispatch({ method: "GET", path: "/api/does-not-exist" })).status).toBe(404);
 

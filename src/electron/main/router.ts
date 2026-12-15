@@ -161,6 +161,7 @@ export class ApiRouter {
   readonly env: Record<string, string | undefined>;
   readonly updateCheckFn?: () => Promise<Record<string, unknown>>;
   readonly updateApplyFn?: () => Promise<Record<string, unknown>>;
+  readonly updateProgressFn?: () => Record<string, unknown>;
   private suiteDiscoveryOpts: SuiteDiscoveryOptions;
 
   constructor(
@@ -171,6 +172,7 @@ export class ApiRouter {
       env?: Record<string, string | undefined>;
       updateCheckFn?: () => Promise<Record<string, unknown>>;
       updateApplyFn?: () => Promise<Record<string, unknown>>;
+      updateProgressFn?: () => Record<string, unknown>;
       suiteDiscoveryOptions?: Partial<SuiteDiscoveryOptions>;
     }
   ) {
@@ -180,6 +182,7 @@ export class ApiRouter {
     this.env = opts?.env || process.env;
     this.updateCheckFn = opts?.updateCheckFn;
     this.updateApplyFn = opts?.updateApplyFn;
+    this.updateProgressFn = opts?.updateProgressFn;
     const distRoot = path.resolve(__dirname, "..", "..");
     const srcRoot = path.resolve(__dirname, "..", "..", "..");
     const projectRoot = fs.existsSync(path.join(distRoot, "package.json")) ? distRoot : srcRoot;
@@ -553,6 +556,10 @@ export class ApiRouter {
           release_url: "https://github.com/edenhare/w5cdn-net-logger/releases",
           message: `W5CDN Net Logger v${APP_VERSION} is up to date.`,
         });
+      }
+      if (method === "GET" && pathname === "/api/update/progress") {
+        if (this.updateProgressFn) return jsonResp(this.updateProgressFn());
+        return jsonResp({ stage: "idle", percent: null, downloaded_bytes: 0, total_bytes: 0, message: "" });
       }
       if (method === "POST" && pathname === "/api/update/apply") {
         if (this.updateApplyFn) return jsonResp(await this.updateApplyFn());
