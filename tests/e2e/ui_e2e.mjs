@@ -242,9 +242,15 @@ async function run() {
     await page.click("#btnWarnCancelNewNet");
     await page.waitForSelector("#openNetWarnBackdrop", { state: "hidden" });
 
-    // 5. Log check-ins, duplicate warning, portable /M callsign, and XSS escaping (CHK-01..CHK-04, NEG-03)
-    await page.fill("#inCallsign", "K5TST");
-    await page.click("#btnManualLookup");
+    // 5. Log check-ins, alphanumeric-only callsign guard, focus-out lookup, duplicate warning, and XSS escaping
+    await page.focus("#inCallsign");
+    await page.fill("#inCallsign", "k5-tst/!");
+    assert.equal(await page.inputValue("#inCallsign"), "K5TST", "Check-in callsign input must strip special characters and keep only alphanumeric");
+    // While #inCallsign still has focus, lookup must NOT have fired yet
+    await page.waitForTimeout(150);
+    assert.equal(await page.inputValue("#inName"), "", "Lookup should not populate until callsign field loses focus");
+    // Blurring #inCallsign triggers lookup automatically
+    await page.focus("#inName");
     await page.waitForFunction(() => document.getElementById("inName").value.includes("K5TST OPERATOR"));
     await page.fill("#inRacesId", "TX-404");
     await page.click("#btnTrafficToggle");
@@ -262,13 +268,14 @@ async function run() {
     assert.ok((await page.textContent("#dupBannerText")).includes("K5TST"), "Duplicate warning banner should identify K5TST");
 
     await page.fill("#inCallsign", "W5ABC/M");
+    assert.equal(await page.inputValue("#inCallsign"), "W5ABCM", "Special characters like '/' must be stripped from check-in callsign");
     await page.fill("#inName", "Bob Mobile");
     await page.fill("#inQth", "Lindale, TX");
     await page.fill("#inComments", "Mobile on I-20");
     await page.click("#btnLogCheckin");
     await page.waitForFunction(
       () =>
-        document.getElementById("checkinsTbody")?.textContent?.includes("W5ABC/M") &&
+        document.getElementById("checkinsTbody")?.textContent?.includes("W5ABCM") &&
         document.getElementById("inCallsign")?.value === ""
     );
 
@@ -296,6 +303,23 @@ async function run() {
     await page.fill("#editSignal", "59+20");
     await page.click('#editCheckinForm button[type="submit"]');
     await page.waitForSelector("#editCheckinBackdrop", { state: "hidden" });
+
+    // Editing a check-in callsign enforces alphanumeric-only and re-runs callsign lookup on focus-out
+    const lastEditBtn = page.locator('#checkinsTbody tr').last().locator('[data-action="edit"]');
+    await lastEditBtn.click();
+    await page.waitForSelector("#editCheckinBackdrop:not(.hidden)");
+    await page.focus("#editCallsign");
+    await page.fill("#editCallsign", "N5-FIX/!");
+    assert.equal(await page.inputValue("#editCallsign"), "N5FIX", "Edit check-in callsign must strip special characters");
+    await page.focus("#editName");
+    await page.waitForFunction(() => document.getElementById("editName").value.includes("N5FIX OPERATOR"));
+    await page.click('#editCheckinForm button[type="submit"]');
+    await page.waitForSelector("#editCheckinBackdrop", { state: "hidden" });
+    const tbodyAfterCallEdit = await page.textContent("#checkinsTbody");
+    assert.ok(
+      tbodyAfterCallEdit.includes("N5FIX") && tbodyAfterCallEdit.includes("N5FIX OPERATOR"),
+      "Edited check-in should save re-looked-up operator info for N5FIX"
+    );
 
     // 7. Quick Note modal: auto-UTC timestamp + [WX] tag + New Radiogram with Save & Add Another (WX-01, NTS-01)
     const commentCells = await page.$$("#checkinsTbody td.col-comments");
