@@ -32,7 +32,7 @@ import type {
   UiFontName,
 } from "./types";
 
-export const APP_VERSION = "0.5.2";
+export const APP_VERSION = "0.5.3";
 export const APP_TITLE = "W5CDN Net Logger";
 
 export const VALID_THEMES = new Set<ThemeName>([
