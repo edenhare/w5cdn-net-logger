@@ -173,10 +173,55 @@ async function run() {
     await page.click("#btnNcsHandoff");
     await page.waitForSelector("#ncsHandoffBackdrop:not(.hidden)");
     await page.fill("#handoffNewNcs", "W5REL");
+    await page.fill("#handoffNcsName", "Riley Relief");
+    await page.fill("#handoffNcsQth", "Mineola, TX");
+    await page.fill("#handoffNcsGrid", "EM22fp");
     await page.fill("#handoffNotes", "Relief operator taking over Net Control");
     await page.click('#ncsHandoffForm button[type="submit"]');
     await page.waitForSelector("#ncsHandoffBackdrop", { state: "hidden" });
-    assert.ok((await page.textContent("#netSpecs")).includes("W5REL"), "Net specs should show relief NCS callsign W5REL");
+    const specsAfterHandoff = await page.textContent("#netSpecs");
+    assert.ok(specsAfterHandoff.includes("W5REL"), "Net specs should show relief NCS callsign W5REL");
+    assert.ok(specsAfterHandoff.includes("Riley Relief"), "Net specs should show relief NCS name");
+    assert.ok(specsAfterHandoff.includes("Mineola, TX"), "Net specs should show relief NCS QTH");
+    const tbodyAfterHandoff = await page.textContent("#checkinsTbody");
+    assert.ok(
+      tbodyAfterHandoff.includes("W5REL") && tbodyAfterHandoff.includes("Riley Relief") && tbodyAfterHandoff.includes("Mineola, TX"),
+      "Check-in list should reflect relief NCS name and location"
+    );
+
+    // 3b. Edit Net NCS change updates both net specs and check-in list
+    await page.click("#btnEditNet");
+    await page.waitForSelector("#netModalBackdrop:not(.hidden)");
+    assert.equal(await page.isVisible("#btnNetFormDelete"), true, "Edit Net modal should expose Delete Net button");
+    await page.fill("#netFormNcsName", "Riley Updated");
+    await page.fill("#netFormNcsQth", "Canton, TX");
+    await page.click("#netFormSubmitBtn");
+    await page.waitForSelector("#netModalBackdrop", { state: "hidden" });
+    const specsAfterEdit = await page.textContent("#netSpecs");
+    assert.ok(specsAfterEdit.includes("Riley Updated") && specsAfterEdit.includes("Canton, TX"), "Net specs should show updated NCS name and QTH");
+    const tbodyAfterEdit = await page.textContent("#checkinsTbody");
+    assert.ok(tbodyAfterEdit.includes("Riley Updated") && tbodyAfterEdit.includes("Canton, TX"), "Check-in list should reflect edited NCS name and QTH");
+
+    // 3c. Delete an aborted net session via active net header Delete Net confirmation modal
+    await page.click("#btnNewNet");
+    await page.waitForSelector("#openNetWarnBackdrop:not(.hidden)");
+    await page.click("#btnWarnKeepAndNew");
+    await page.waitForSelector("#netModalBackdrop:not(.hidden)");
+    await page.fill("#netFormName", "Aborted E2E Net");
+    await page.click("#netFormSubmitBtn");
+    await page.waitForSelector("#netModalBackdrop", { state: "hidden" });
+    await page.waitForFunction(() => document.getElementById("netTitle")?.textContent === "Aborted E2E Net");
+    await page.click("#btnDeleteNet");
+    await page.waitForSelector("#deleteNetBackdrop:not(.hidden)");
+    assert.ok((await page.textContent("#deleteNetSummary")).includes("Aborted E2E Net"), "Delete confirmation should name the aborted net");
+    await page.click("#btnConfirmDeleteNet");
+    await page.waitForSelector("#deleteNetBackdrop", { state: "hidden" });
+    await page.waitForSelector("#emptyWorkspace:not(.hidden)");
+    await page.click("#btnToggleSidebar");
+    await page.waitForSelector("#netsDrawerBackdrop:not(.hidden)");
+    assert.ok(!(await page.textContent("#netsList")).includes("Aborted E2E Net"), "Deleted aborted net should be removed from Net Sessions list");
+    await page.locator("#netsList .net-card").first().click();
+    await page.waitForSelector("#activeNetWorkspace:not(.hidden)");
 
     // 4. Open-Net Warning modal when attempting to start another net while one is open (NET-06)
     await page.click("#btnNewNet");

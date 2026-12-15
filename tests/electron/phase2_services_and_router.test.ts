@@ -784,4 +784,165 @@ describe("Electron Phase 2 Full Router & Services Parity", () => {
     expect(bugBody.markdown).toContain("Recent Diagnostic Log");
     expect(bugBody.markdown).toContain("[REDACTED]");
   });
+
+  it("updates NCS name and location in both net data and check-in list on handoff, edit, and check-in edit, and deletes aborted nets cleanly", async () => {
+    const r = new ApiRouter(db, { env: { OPERATOR_CALL: "W5CDN" } });
+
+    // 1. Start net with explicit Primary NCS name/location
+    const createdRes = await r.dispatch({
+      method: "POST",
+      path: "/api/nets",
+      body: {
+        name: "Smith County Weekly Net",
+        net_type: "ARES",
+        frequency: "146.960",
+        mode: "FM",
+        ncs_call: "W5CDN",
+        ncs_name: "Eden Hare",
+        ncs_qth: "Tyler, TX",
+        ncs_grid: "EM22",
+        ncs_county: "Smith",
+        ncs_state: "TX",
+      },
+    });
+    expect(createdRes.status).toBe(201);
+    const net = createdRes.body as {
+      id: number;
+      ncs_call: string;
+      ncs_name: string;
+      ncs_qth: string;
+      ncs_grid: string;
+      checkins: Array<{
+        id: number;
+        callsign: string;
+        name: string;
+        qth: string;
+        grid: string;
+        status: string;
+        comments: string;
+      }>;
+    };
+    expect(net.ncs_name).toBe("Eden Hare");
+    expect(net.ncs_qth).toBe("Tyler, TX");
+    expect(net.ncs_grid).toBe("EM22");
+    expect(net.checkins[0].callsign).toBe("W5CDN");
+    expect(net.checkins[0].name).toBe("Eden Hare");
+    expect(net.checkins[0].qth).toBe("Tyler, TX");
+
+    // Check in relief operator K5REL earlier with minimal info and then check them out
+    const ciRes = await r.dispatch({
+      method: "POST",
+      path: `/api/nets/${net.id}/checkins`,
+      body: { callsign: "K5REL", name: "Old Name", qth: "Old Town, TX", status: "CHECKED_OUT" },
+    });
+    expect(ciRes.status).toBe(201);
+
+    // 2. Handoff to already-checked-in K5REL with updated name & location -> updates BOTH net AND check-in row & reactivates
+    const hoRes = await r.dispatch({
+      method: "POST",
+      path: `/api/nets/${net.id}/handoff`,
+      body: {
+        new_ncs_call: "K5REL",
+        ncs_name: "Jordan Relief",
+        ncs_qth: "Lindale, TX",
+        ncs_grid: "EM22gp",
+        ncs_county: "Smith",
+        ncs_state: "TX",
+        notes: "Relief NCS taking over",
+      },
+    });
+    expect(hoRes.status).toBe(200);
+    const hoNet = hoRes.body as typeof net;
+    expect(hoNet.ncs_call).toBe("K5REL");
+    expect(hoNet.ncs_name).toBe("Jordan Relief");
+    expect(hoNet.ncs_qth).toBe("Lindale, TX");
+    expect(hoNet.ncs_grid).toBe("EM22GP");
+    const relCi = hoNet.checkins.find((c) => c.callsign === "K5REL")!;
+    expect(relCi).toBeDefined();
+    expect(relCi.name).toBe("Jordan Relief");
+    expect(relCi.qth).toBe("Lindale, TX");
+    expect(relCi.grid).toBe("EM22GP");
+    expect(relCi.status).toBe("ACTIVE");
+    const oldNcsCi = hoNet.checkins.find((c) => c.callsign === "W5CDN")!;
+    expect(oldNcsCi.comments).toBe("Former Net Control Station (NCS)");
+
+    // 3. Edit Net to change NCS to a brand-new station N5NEW with name & location -> updates net AND adds check-in row
+    const editRes = await r.dispatch({
+      method: "PATCH",
+      path: `/api/nets/${net.id}`,
+      body: {
+        ncs_call: "N5NEW",
+        ncs_name: "Sam Control",
+        ncs_qth: "Longview, TX",
+        ncs_grid: "EM22pm",
+        ncs_county: "Gregg",
+        ncs_state: "TX",
+      },
+    });
+    expect(editRes.status).toBe(200);
+    const editedNet = editRes.body as typeof net;
+    expect(editedNet.ncs_call).toBe("N5NEW");
+    expect(editedNet.ncs_name).toBe("Sam Control");
+    expect(editedNet.ncs_qth).toBe("Longview, TX");
+    expect(editedNet.ncs_grid).toBe("EM22PM");
+    const newNcsCi = editedNet.checkins.find((c) => c.callsign === "N5NEW")!;
+    expect(newNcsCi).toBeDefined();
+    expect(newNcsCi.name).toBe("Sam Control");
+    expect(newNcsCi.qth).toBe("Longview, TX");
+    expect(newNcsCi.grid).toBe("EM22PM");
+
+    // 4. Editing the current NCS check-in row directly keeps net NCS name/location synchronized
+    const patchCiRes = await r.dispatch({
+      method: "PATCH",
+      path: `/api/checkins/${newNcsCi.id}`,
+      body: { name: "Sam Control Portable", qth: "Kilgore, TX", grid: "EM22nj" },
+    });
+    expect(patchCiRes.status).toBe(200);
+    const refreshedNet = (await r.dispatch({ method: "GET", path: `/api/nets/${net.id}` })).body as typeof net;
+    expect(refreshedNet.ncs_name).toBe("Sam Control Portable");
+    expect(refreshedNet.ncs_qth).toBe("Kilgore, TX");
+    expect(refreshedNet.ncs_grid).toBe("EM22NJ");
+
+    // Summary & ICS-214 reports include updated NCS name & location
+    const summaryText = String((await r.dispatch({ method: "GET", path: `/api/nets/${net.id}/export/summary` })).body);
+    expect(summaryText).toContain("N5NEW (Sam Control Portable — Kilgore, TX / EM22NJ)");
+    const icsText = String((await r.dispatch({ method: "GET", path: `/api/nets/${net.id}/export/ics214` })).body);
+    expect(icsText).toContain("N5NEW (Sam Control Portable — Kilgore, TX / EM22NJ)");
+
+    // 5. Log a radiogram on an aborted net, then DELETE the net -> net & check-ins removed, radiogram preserved (net_id = null)
+    const abortedRes = await r.dispatch({
+      method: "POST",
+      path: "/api/nets",
+      body: { name: "Aborted Test Net", ncs_call: "W5CDN" },
+    });
+    expect(abortedRes.status).toBe(201);
+    const abortedId = (abortedRes.body as { id: number }).id;
+    const rgRes = await r.dispatch({
+      method: "POST",
+      path: "/api/radiograms",
+      body: {
+        net_id: abortedId,
+        msg_number: "99",
+        precedence: "R",
+        station_of_origin: "W5CDN",
+        place_of_origin: "TYLER TX",
+        to_name: "TEST RECIPIENT",
+        message_text: "TEST ABORTED NET PRESERVATION",
+      },
+    });
+    expect(rgRes.status).toBe(201);
+    const rgId = (rgRes.body as { id: number }).id;
+
+    const delRes = await r.dispatch({ method: "DELETE", path: `/api/nets/${abortedId}` });
+    expect(delRes.status).toBe(204);
+    expect((await r.dispatch({ method: "GET", path: `/api/nets/${abortedId}` })).status).toBe(404);
+    const remainingCi = db.queryAll("SELECT id FROM checkins WHERE net_id = ?", [abortedId]);
+    expect(remainingCi.length).toBe(0);
+    const preservedRg = (await r.dispatch({ method: "GET", path: `/api/radiograms/${rgId}` })).body as {
+      id: number;
+      net_id: number | null;
+    };
+    expect(preservedRg.id).toBe(rgId);
+    expect(preservedRg.net_id).toBeNull();
+  });
 });

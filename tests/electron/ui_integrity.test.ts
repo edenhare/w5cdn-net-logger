@@ -88,6 +88,16 @@ describe("Static UI integrity, theme hygiene, and JS safety", () => {
       "prefTabUpdates",
       "qrzStatusPill",
       "btnUpdateBanner",
+      "btnDeleteNet",
+      "btnNetFormDelete",
+      "deleteNetBackdrop",
+      "btnConfirmDeleteNet",
+      "handoffNcsName",
+      "handoffNcsQth",
+      "handoffNcsGrid",
+      "netFormNcsName",
+      "netFormNcsQth",
+      "netFormNcsGrid",
     ]) {
       expect(html).toContain(`id="${id}"`);
     }

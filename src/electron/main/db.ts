@@ -37,6 +37,11 @@ CREATE TABLE IF NOT EXISTS nets (
     mode TEXT NOT NULL DEFAULT 'FM',
     tone_offset TEXT NOT NULL DEFAULT '',
     ncs_call TEXT NOT NULL,
+    ncs_name TEXT NOT NULL DEFAULT '',
+    ncs_qth TEXT NOT NULL DEFAULT '',
+    ncs_grid TEXT NOT NULL DEFAULT '',
+    ncs_county TEXT NOT NULL DEFAULT '',
+    ncs_state TEXT NOT NULL DEFAULT '',
     secondary_ncs TEXT NOT NULL DEFAULT '',
     started_at TEXT NOT NULL,
     ended_at TEXT,
@@ -209,6 +214,32 @@ export class NetLoggerDb {
     if (!netCols.has("secondary_ncs")) {
       this.db.run("ALTER TABLE nets ADD COLUMN secondary_ncs TEXT NOT NULL DEFAULT ''");
     }
+    if (!netCols.has("ncs_name")) {
+      this.db.run("ALTER TABLE nets ADD COLUMN ncs_name TEXT NOT NULL DEFAULT ''");
+    }
+    if (!netCols.has("ncs_qth")) {
+      this.db.run("ALTER TABLE nets ADD COLUMN ncs_qth TEXT NOT NULL DEFAULT ''");
+    }
+    if (!netCols.has("ncs_grid")) {
+      this.db.run("ALTER TABLE nets ADD COLUMN ncs_grid TEXT NOT NULL DEFAULT ''");
+    }
+    if (!netCols.has("ncs_county")) {
+      this.db.run("ALTER TABLE nets ADD COLUMN ncs_county TEXT NOT NULL DEFAULT ''");
+    }
+    if (!netCols.has("ncs_state")) {
+      this.db.run("ALTER TABLE nets ADD COLUMN ncs_state TEXT NOT NULL DEFAULT ''");
+    }
+    // Backfill NCS name/location on legacy nets from their matching NCS check-in row when blank
+    this.db.run(`
+      UPDATE nets
+      SET
+        ncs_name = COALESCE((SELECT c.name FROM checkins c WHERE c.net_id = nets.id AND UPPER(c.callsign) = UPPER(nets.ncs_call) ORDER BY c.id ASC LIMIT 1), ''),
+        ncs_qth = COALESCE((SELECT c.qth FROM checkins c WHERE c.net_id = nets.id AND UPPER(c.callsign) = UPPER(nets.ncs_call) ORDER BY c.id ASC LIMIT 1), ''),
+        ncs_grid = COALESCE((SELECT c.grid FROM checkins c WHERE c.net_id = nets.id AND UPPER(c.callsign) = UPPER(nets.ncs_call) ORDER BY c.id ASC LIMIT 1), ''),
+        ncs_county = COALESCE((SELECT c.county FROM checkins c WHERE c.net_id = nets.id AND UPPER(c.callsign) = UPPER(nets.ncs_call) ORDER BY c.id ASC LIMIT 1), ''),
+        ncs_state = COALESCE((SELECT c.state FROM checkins c WHERE c.net_id = nets.id AND UPPER(c.callsign) = UPPER(nets.ncs_call) ORDER BY c.id ASC LIMIT 1), '')
+      WHERE ncs_name = '' AND ncs_qth = '' AND ncs_grid = ''
+    `);
 
     const rgCols = this.getTableColumns("radiograms");
     if (!rgCols.has("file_path")) {
@@ -396,6 +427,11 @@ export class NetLoggerDb {
       mode: String(row.mode || "FM"),
       tone_offset: String(row.tone_offset || ""),
       ncs_call: String(row.ncs_call || ""),
+      ncs_name: String(row.ncs_name || ""),
+      ncs_qth: String(row.ncs_qth || ""),
+      ncs_grid: String(row.ncs_grid || ""),
+      ncs_county: String(row.ncs_county || ""),
+      ncs_state: String(row.ncs_state || ""),
       secondary_ncs: String(row.secondary_ncs || ""),
       started_at: String(row.started_at || ""),
       ended_at: row.ended_at === null || row.ended_at === undefined ? null : String(row.ended_at),

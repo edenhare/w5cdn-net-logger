@@ -17,8 +17,11 @@
  * You should have received a copy of the GNU General Public License
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
+import path from "node:path";
+import { readSharedOperatorCache } from "w5cdn-suite-core";
 import { VALID_CHECKIN_STATUSES } from "../../shared/defaults";
 import {
+  baseCallsign,
   cleanSingleLine,
   inferBandFromFreq,
   normalizeCallsign,
@@ -31,7 +34,228 @@ import {
   type NetRecord,
 } from "../../shared/types";
 import { NetLoggerDb } from "../db";
-import { getOperatorCall } from "./preferences";
+import { getOperatorCall, getPreferences } from "./preferences";
+
+interface NcsProfile {
+  name: string;
+  qth: string;
+  grid: string;
+  county: string;
+  state: string;
+  spotter_id: string;
+  races_id: string;
+}
+
+function readLocalNcsFallback(
+  db: NetLoggerDb,
+  callsign: string,
+  netId?: number,
+  env: Record<string, string | undefined> = process.env
+): NcsProfile {
+  const norm = callsign.trim().toUpperCase();
+  const base = baseCallsign(norm);
+  const existingCiRow =
+    netId !== undefined
+      ? db.queryOne(
+          "SELECT * FROM checkins WHERE net_id = ? AND UPPER(callsign) = UPPER(?) ORDER BY id ASC LIMIT 1",
+          [netId, norm]
+        )
+      : null;
+  const existingCi = existingCiRow ? NetLoggerDb.mapCheckin(existingCiRow) : null;
+
+  const opRow = db.queryOne("SELECT * FROM operators WHERE callsign IN (?, ?) LIMIT 1", [norm, base]);
+  const op = opRow ? NetLoggerDb.mapOperator(opRow) : null;
+
+  const prefs = getPreferences(db, env);
+  const sharedDir = path.dirname(prefs.radiograms_dir || db.baseDir);
+  const shared = readSharedOperatorCache(sharedDir, base, prefs.lookup_cache_ttl_days || 30);
+
+  const isLocalOp = norm === getOperatorCall(db, env).toUpperCase();
+  const prefName = isLocalOp ? cleanSingleLine(prefs.operator_name ?? "", 120) : "";
+  const prefQth = isLocalOp ? cleanSingleLine(prefs.operator_qth ?? "", 160) : "";
+  const prefGrid = isLocalOp ? cleanSingleLine(prefs.home_grid ?? "", 12).toUpperCase() : "";
+  const prefCounty = isLocalOp ? cleanSingleLine(prefs.nws_county ?? "", 80) : "";
+  const prefState = isLocalOp ? cleanSingleLine(prefs.nws_state ?? "", 40).toUpperCase() : "";
+
+  return {
+    name: existingCi?.name || op?.preferred_name || op?.name || shared?.name || prefName || "",
+    qth: existingCi?.qth || op?.qth || shared?.qth || shared?.city_state_zip || prefQth || "",
+    grid: (existingCi?.grid || op?.grid || shared?.grid || prefGrid || "").toUpperCase(),
+    county: existingCi?.county || op?.county || shared?.county || prefCounty || "",
+    state: (existingCi?.state || op?.state || shared?.state || prefState || "").toUpperCase(),
+    spotter_id: existingCi?.spotter_id || op?.spotter_id || "",
+    races_id: existingCi?.races_id || op?.races_id || "",
+  };
+}
+
+function resolveNcsProfile(
+  db: NetLoggerDb,
+  callsign: string,
+  payload: Record<string, unknown>,
+  opts?: {
+    netId?: number;
+    env?: Record<string, string | undefined>;
+    existingSameCallNet?: NetRecord | null;
+    allowShortAliases?: boolean;
+  }
+): NcsProfile {
+  const fallback = readLocalNcsFallback(db, callsign, opts?.netId, opts?.env);
+  const sameNet = opts?.existingSameCallNet || null;
+  const pickField = (
+    primaryKey: string,
+    aliasKey: string,
+    maxLen: number,
+    fallbackVal: string,
+    existingNetVal: string,
+    upper = false
+  ): string => {
+    const hasPrimary = payload[primaryKey] !== undefined;
+    const hasAlias = Boolean(opts?.allowShortAliases && payload[aliasKey] !== undefined);
+    if (hasPrimary || hasAlias) {
+      const raw = hasPrimary ? payload[primaryKey] : payload[aliasKey];
+      const cleaned = cleanSingleLine(raw ?? "", maxLen);
+      const val = upper ? cleaned.toUpperCase() : cleaned;
+      if (val) return val;
+      // When editing the SAME NCS, allow explicit clearing; when changing NCS, fall back to resolved profile
+      if (sameNet) return "";
+      return fallbackVal;
+    }
+    if (sameNet) {
+      return existingNetVal || fallbackVal;
+    }
+    return fallbackVal;
+  };
+
+  return {
+    name: pickField("ncs_name", "name", 120, fallback.name, sameNet?.ncs_name || ""),
+    qth: pickField("ncs_qth", "qth", 160, fallback.qth, sameNet?.ncs_qth || ""),
+    grid: pickField("ncs_grid", "grid", 12, fallback.grid, sameNet?.ncs_grid || "", true),
+    county: pickField("ncs_county", "county", 80, fallback.county, sameNet?.ncs_county || ""),
+    state: pickField("ncs_state", "state", 40, fallback.state, sameNet?.ncs_state || "", true),
+    spotter_id: fallback.spotter_id,
+    races_id: fallback.races_id,
+  };
+}
+
+function syncNcsCheckin(
+  db: NetLoggerDb,
+  netId: number,
+  callsign: string,
+  profile: NcsProfile,
+  roleComment: string,
+  opts?: { reactivate?: boolean; overwriteBlank?: boolean; now?: string }
+): void {
+  const now = opts?.now || utcNowIso();
+  const existingRow = db.queryOne(
+    "SELECT * FROM checkins WHERE net_id = ? AND UPPER(callsign) = UPPER(?) ORDER BY id ASC LIMIT 1",
+    [netId, callsign]
+  );
+  if (existingRow) {
+    const cur = NetLoggerDb.mapCheckin(existingRow);
+    const nextName = opts?.overwriteBlank ? profile.name : profile.name || cur.name;
+    const nextQth = opts?.overwriteBlank ? profile.qth : profile.qth || cur.qth;
+    const nextGrid = opts?.overwriteBlank ? profile.grid : profile.grid || cur.grid;
+    const nextCounty = opts?.overwriteBlank ? profile.county : profile.county || cur.county;
+    const nextState = opts?.overwriteBlank ? profile.state : profile.state || cur.state;
+    const nextStatus = opts?.reactivate && cur.status === "CHECKED_OUT" ? "ACTIVE" : cur.status;
+    const nextCheckedOut = opts?.reactivate && cur.status === "CHECKED_OUT" ? null : cur.checked_out_at;
+    db.run(
+      `UPDATE checkins
+       SET name = ?, qth = ?, grid = ?, county = ?, state = ?,
+           status = ?, checked_out_at = ?, last_heard_at = ?, updated_at = ?
+       WHERE id = ?`,
+      [
+        nextName,
+        nextQth,
+        nextGrid,
+        nextCounty,
+        nextState,
+        nextStatus,
+        nextCheckedOut,
+        now,
+        now,
+        cur.id,
+      ]
+    );
+    touchOperatorFromCheckin(
+      db,
+      {
+        callsign,
+        name: nextName,
+        qth: nextQth,
+        grid: nextGrid,
+        county: nextCounty,
+        state: nextState,
+        spotter_id: cur.spotter_id || profile.spotter_id,
+        races_id: cur.races_id || profile.races_id,
+      },
+      false
+    );
+    return;
+  }
+
+  db.run(
+    `INSERT INTO checkins (
+       net_id, callsign, name, qth, grid, county, state, status, has_traffic,
+       signal_report, comments, spotter_id, races_id, checked_in_at, checked_out_at, last_heard_at, updated_at
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, 'ACTIVE', 0, '', ?, ?, ?, ?, NULL, ?, ?)`,
+    [
+      netId,
+      callsign,
+      profile.name,
+      profile.qth,
+      profile.grid,
+      profile.county,
+      profile.state,
+      roleComment,
+      profile.spotter_id,
+      profile.races_id,
+      now,
+      now,
+      now,
+    ]
+  );
+  touchOperatorFromCheckin(
+    db,
+    {
+      callsign,
+      name: profile.name,
+      qth: profile.qth,
+      grid: profile.grid,
+      county: profile.county,
+      state: profile.state,
+      spotter_id: profile.spotter_id,
+      races_id: profile.races_id,
+    },
+    true
+  );
+}
+
+function updateOutgoingNcsComment(
+  db: NetLoggerDb,
+  netId: number,
+  outgoingCall: string,
+  nextSecondaryCall: string,
+  now: string
+): void {
+  const outRow = db.queryOne(
+    "SELECT id, comments FROM checkins WHERE net_id = ? AND UPPER(callsign) = UPPER(?) ORDER BY id ASC LIMIT 1",
+    [netId, outgoingCall]
+  );
+  if (!outRow) return;
+  const curComment = String(outRow.comments || "").trim();
+  if (curComment === "Net Control Station (NCS)" || curComment === "Relief Net Control Station (NCS)") {
+    const nextComment =
+      nextSecondaryCall && outgoingCall.toUpperCase() === nextSecondaryCall.toUpperCase()
+        ? "Secondary NCS / Logger"
+        : "Former Net Control Station (NCS)";
+    db.run("UPDATE checkins SET comments = ?, updated_at = ? WHERE id = ?", [
+      nextComment,
+      now,
+      Number(outRow.id),
+    ]);
+  }
+}
 
 /**
  * Parses ISO UTC.
@@ -180,60 +404,39 @@ export function createNet(
   if (secondary_ncs === ncs_call) secondary_ncs = "";
   const notes = String(payload.notes ?? "").replace(/\x00/g, "").trim().slice(0, 4000);
   const now = utcNowIso();
+  const ncsProfile = resolveNcsProfile(db, ncs_call, payload, { env });
 
   db.run(
-    `INSERT INTO nets (name, net_type, frequency, band, mode, tone_offset, ncs_call, secondary_ncs, started_at, ended_at, notes)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)`,
-    [name, net_type, frequency, band, mode, tone_offset, ncs_call, secondary_ncs, now, notes]
+    `INSERT INTO nets (
+       name, net_type, frequency, band, mode, tone_offset,
+       ncs_call, ncs_name, ncs_qth, ncs_grid, ncs_county, ncs_state,
+       secondary_ncs, started_at, ended_at, notes
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)`,
+    [
+      name,
+      net_type,
+      frequency,
+      band,
+      mode,
+      tone_offset,
+      ncs_call,
+      ncsProfile.name,
+      ncsProfile.qth,
+      ncsProfile.grid,
+      ncsProfile.county,
+      ncsProfile.state,
+      secondary_ncs,
+      now,
+      notes,
+    ]
   );
   const netId = db.lastInsertRowId();
 
-  // Auto-check-in NCS (and optional Secondary NCS / Logger) using saved operator roster info
-  const autoCheckinStations: Array<{ callsign: string; roleComment: string }> = [
-    { callsign: ncs_call, roleComment: "Net Control Station (NCS)" },
-  ];
+  // Auto-check-in NCS (and optional Secondary NCS / Logger) using resolved profile info
+  syncNcsCheckin(db, netId, ncs_call, ncsProfile, "Net Control Station (NCS)", { now });
   if (secondary_ncs) {
-    autoCheckinStations.push({ callsign: secondary_ncs, roleComment: "Secondary NCS / Logger" });
-  }
-
-  for (const station of autoCheckinStations) {
-    const opRow = db.queryOne("SELECT * FROM operators WHERE callsign = ?", [station.callsign]);
-    const op = opRow ? NetLoggerDb.mapOperator(opRow) : null;
-    db.run(
-      `INSERT INTO checkins (
-         net_id, callsign, name, qth, grid, county, state, status, has_traffic,
-         signal_report, comments, spotter_id, races_id, checked_in_at, checked_out_at, last_heard_at, updated_at
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, 'ACTIVE', 0, '', ?, ?, ?, ?, NULL, ?, ?)`,
-      [
-        netId,
-        station.callsign,
-        op?.preferred_name || op?.name || "",
-        op?.qth || "",
-        op?.grid || "",
-        op?.county || "",
-        op?.state || "",
-        station.roleComment,
-        op?.spotter_id || "",
-        op?.races_id || "",
-        now,
-        now,
-        now,
-      ]
-    );
-    touchOperatorFromCheckin(
-      db,
-      {
-        callsign: station.callsign,
-        name: op?.name || "",
-        qth: op?.qth || "",
-        grid: op?.grid || "",
-        county: op?.county || "",
-        state: op?.state || "",
-        spotter_id: op?.spotter_id || "",
-        races_id: op?.races_id || "",
-      },
-      true
-    );
+    const secProfile = readLocalNcsFallback(db, secondary_ncs, undefined, env);
+    syncNcsCheckin(db, netId, secondary_ncs, secProfile, "Secondary NCS / Logger", { now });
   }
   db.persist();
   return getNetDetail(db, netId);
@@ -245,7 +448,12 @@ export function createNet(
  * @param netId — net ID input parameter.
  * @param payload — payload input parameter.
  */
-export function updateNet(db: NetLoggerDb, netId: number, payload: Record<string, unknown>): NetRecord {
+export function updateNet(
+  db: NetLoggerDb,
+  netId: number,
+  payload: Record<string, unknown>,
+  env: Record<string, string | undefined> = process.env
+): NetRecord {
   const existingRow = db.queryOne("SELECT * FROM nets WHERE id = ?", [netId]);
   if (!existingRow) throw new ApiError(404, "Net not found");
   const existing = NetLoggerDb.mapNet(existingRow);
@@ -276,11 +484,64 @@ export function updateNet(db: NetLoggerDb, netId: number, payload: Record<string
       ? String(payload.notes ?? "").replace(/\x00/g, "").trim().slice(0, 4000)
       : existing.notes;
 
+  const ncsChanged = ncs_call.toUpperCase() !== existing.ncs_call.toUpperCase();
+  const ncsFieldsProvided =
+    payload.ncs_name !== undefined ||
+    payload.ncs_qth !== undefined ||
+    payload.ncs_grid !== undefined ||
+    payload.ncs_county !== undefined ||
+    payload.ncs_state !== undefined;
+  const ncsProfile = resolveNcsProfile(db, ncs_call, payload, {
+    netId,
+    env,
+    existingSameCallNet: ncsChanged ? null : existing,
+  });
+
   db.run(
-    `UPDATE nets SET name = ?, net_type = ?, frequency = ?, band = ?, mode = ?, tone_offset = ?, ncs_call = ?, secondary_ncs = ?, notes = ?
+    `UPDATE nets
+     SET name = ?, net_type = ?, frequency = ?, band = ?, mode = ?, tone_offset = ?,
+         ncs_call = ?, ncs_name = ?, ncs_qth = ?, ncs_grid = ?, ncs_county = ?, ncs_state = ?,
+         secondary_ncs = ?, notes = ?
      WHERE id = ?`,
-    [name, net_type, frequency, band, mode, tone_offset, ncs_call, secondary_ncs, notes, netId]
+    [
+      name,
+      net_type,
+      frequency,
+      band,
+      mode,
+      tone_offset,
+      ncs_call,
+      ncsProfile.name,
+      ncsProfile.qth,
+      ncsProfile.grid,
+      ncsProfile.county,
+      ncsProfile.state,
+      secondary_ncs,
+      notes,
+      netId,
+    ]
   );
+
+  const now = utcNowIso();
+  if (ncsChanged) {
+    updateOutgoingNcsComment(db, netId, existing.ncs_call, secondary_ncs, now);
+    syncNcsCheckin(db, netId, ncs_call, ncsProfile, "Net Control Station (NCS)", {
+      reactivate: true,
+      now,
+    });
+  } else if (ncsFieldsProvided) {
+    const existingNcsCi = db.queryOne(
+      "SELECT id FROM checkins WHERE net_id = ? AND UPPER(callsign) = UPPER(?) LIMIT 1",
+      [netId, ncs_call]
+    );
+    if (existingNcsCi) {
+      syncNcsCheckin(db, netId, ncs_call, ncsProfile, "Net Control Station (NCS)", {
+        overwriteBlank: true,
+        now,
+      });
+    }
+  }
+
   db.persist();
   return getNetDetail(db, netId);
 }
@@ -319,7 +580,12 @@ export function reopenNet(db: NetLoggerDb, netId: number): NetRecord {
  * @param netId — net ID input parameter.
  * @param payload — payload input parameter.
  */
-export function handoffNet(db: NetLoggerDb, netId: number, payload: Record<string, unknown>): NetRecord {
+export function handoffNet(
+  db: NetLoggerDb,
+  netId: number,
+  payload: Record<string, unknown>,
+  env: Record<string, string | undefined> = process.env
+): NetRecord {
   const row = db.queryOne("SELECT * FROM nets WHERE id = ?", [netId]);
   if (!row) throw new ApiError(404, "Net not found");
   const existing = NetLoggerDb.mapNet(row);
@@ -337,40 +603,41 @@ export function handoffNet(db: NetLoggerDb, netId: number, payload: Record<strin
   }
   if (nextSecondary === newNcs) nextSecondary = "";
 
+  const ncsProfile = resolveNcsProfile(db, newNcs, payload, {
+    netId,
+    env,
+    allowShortAliases: true,
+  });
+
   const entry = `[${stamp}] NCS handoff: ${existing.ncs_call} -> ${newNcs}${noteExtra ? ` (${noteExtra})` : ""}`;
   const updatedNotes = existing.notes ? `${existing.notes}\n${entry}` : entry;
 
-  db.run("UPDATE nets SET ncs_call = ?, secondary_ncs = ?, notes = ? WHERE id = ?", [
-    newNcs,
-    nextSecondary,
-    updatedNotes,
-    netId,
-  ]);
-  const existingCi = db.queryOne("SELECT id FROM checkins WHERE net_id = ? AND callsign = ?", [netId, newNcs]);
-  if (!existingCi) {
-    const opRow = db.queryOne("SELECT * FROM operators WHERE callsign = ?", [newNcs]);
-    const op = opRow ? NetLoggerDb.mapOperator(opRow) : null;
-    db.run(
-      `INSERT INTO checkins (
-         net_id, callsign, name, qth, grid, county, state, status, has_traffic,
-         signal_report, comments, spotter_id, races_id, checked_in_at, checked_out_at, last_heard_at, updated_at
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, 'ACTIVE', 0, '', 'Relief Net Control Station (NCS)', ?, ?, ?, NULL, ?, ?)`,
-      [
-        netId,
-        newNcs,
-        op?.preferred_name || op?.name || "",
-        op?.qth || "",
-        op?.grid || "",
-        op?.county || "",
-        op?.state || "",
-        op?.spotter_id || "",
-        op?.races_id || "",
-        now,
-        now,
-        now,
-      ]
-    );
+  db.run(
+    `UPDATE nets
+     SET ncs_call = ?, ncs_name = ?, ncs_qth = ?, ncs_grid = ?, ncs_county = ?, ncs_state = ?,
+         secondary_ncs = ?, notes = ?
+     WHERE id = ?`,
+    [
+      newNcs,
+      ncsProfile.name,
+      ncsProfile.qth,
+      ncsProfile.grid,
+      ncsProfile.county,
+      ncsProfile.state,
+      nextSecondary,
+      updatedNotes,
+      netId,
+    ]
+  );
+
+  if (existing.ncs_call.toUpperCase() !== newNcs.toUpperCase()) {
+    updateOutgoingNcsComment(db, netId, existing.ncs_call, nextSecondary, now);
   }
+  syncNcsCheckin(db, netId, newNcs, ncsProfile, "Relief Net Control Station (NCS)", {
+    reactivate: true,
+    now,
+  });
+
   db.persist();
   return getNetDetail(db, netId);
 }
@@ -386,6 +653,7 @@ export function cloneNet(
   const src = NetLoggerDb.mapNet(row);
   const customName = cleanSingleLine(payload.name ?? "", 160);
   const customNcs = cleanSingleLine(payload.ncs_call ?? "", 24).toUpperCase();
+  const sameNcs = !customNcs || normalizeCallsign(customNcs) === src.ncs_call;
   const customSecondary =
     payload.secondary_ncs !== undefined
       ? cleanSingleLine(payload.secondary_ncs ?? "", 24).toUpperCase()
@@ -401,6 +669,15 @@ export function cloneNet(
       mode: src.mode,
       tone_offset: src.tone_offset,
       ncs_call: customNcs || src.ncs_call,
+      ...(sameNcs
+        ? {
+            ncs_name: payload.ncs_name !== undefined ? payload.ncs_name : src.ncs_name,
+            ncs_qth: payload.ncs_qth !== undefined ? payload.ncs_qth : src.ncs_qth,
+            ncs_grid: payload.ncs_grid !== undefined ? payload.ncs_grid : src.ncs_grid,
+            ncs_county: payload.ncs_county !== undefined ? payload.ncs_county : src.ncs_county,
+            ncs_state: payload.ncs_state !== undefined ? payload.ncs_state : src.ncs_state,
+          }
+        : {}),
       secondary_ncs: customSecondary,
       notes: customNotes,
     },
@@ -563,6 +840,14 @@ export function updateCheckin(
     ]
   );
   touchOperatorFromCheckin(db, { callsign, name, qth, grid, county, state, spotter_id, races_id }, false);
+  // Keep net's NCS name & location synchronized when the current NCS's check-in row is edited
+  const parentNet = db.queryOne<{ ncs_call: string }>("SELECT ncs_call FROM nets WHERE id = ?", [existing.net_id]);
+  if (parentNet && String(parentNet.ncs_call || "").toUpperCase() === callsign.toUpperCase()) {
+    db.run(
+      "UPDATE nets SET ncs_name = ?, ncs_qth = ?, ncs_grid = ?, ncs_county = ?, ncs_state = ? WHERE id = ?",
+      [name, qth, grid, county, state, existing.net_id]
+    );
+  }
   db.persist();
   return NetLoggerDb.mapCheckin(db.queryOne("SELECT * FROM checkins WHERE id = ?", [checkinId])!);
 }

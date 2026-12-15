@@ -362,7 +362,7 @@ export class ApiRouter {
       if (m) {
         const netId = Number(m[1]);
         if (method === "GET") return jsonResp(getNetDetail(this.db, netId));
-        if (method === "PATCH") return jsonResp(updateNet(this.db, netId, parseJsonBody(req.body)));
+        if (method === "PATCH") return jsonResp(updateNet(this.db, netId, parseJsonBody(req.body), this.env));
         if (method === "DELETE") {
           deleteNet(this.db, netId);
           return { status: 204, contentType: "application/json", body: null };
@@ -375,7 +375,7 @@ export class ApiRouter {
         const action = m[2];
         if (action === "close") return jsonResp(closeNet(this.db, netId));
         if (action === "reopen") return jsonResp(reopenNet(this.db, netId));
-        if (action === "handoff") return jsonResp(handoffNet(this.db, netId, parseJsonBody(req.body)));
+        if (action === "handoff") return jsonResp(handoffNet(this.db, netId, parseJsonBody(req.body), this.env));
         if (action === "clone") return jsonResp(cloneNet(this.db, netId, parseJsonBody(req.body), this.env), 201);
         if (action === "checkins") return jsonResp(createCheckin(this.db, netId, parseJsonBody(req.body)), 201);
         if (action === "push-report") {

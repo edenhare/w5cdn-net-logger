@@ -25,8 +25,10 @@ See also: [**System Architecture & Editable draw.io Diagram (`docs/ARCHITECTURE.
 - **Outcome:** Opens an active net session with the Digital VFO bar showing your frequency, band, mode, PL tone/offset, and `● ON AIR` beacon, selects the matching NCS script, and starts the 10-minute FCC ID countdown timer.
 - **How to Achieve It:**
   1. Press **`Alt+N`** (or click **+ New** in the left rail, or click a quick-start card such as **Club VHF/UHF**, **ARES**, **RACES**, **Skywarn**, or **ARRL NTS**).
-  2. Confirm the pre-filled frequency, band, mode, PL tone, Primary NCS, and Secondary NCS, then click **Start Net**.
+  2. Confirm the pre-filled frequency, band, mode, PL tone, Primary NCS (callsign, name, QTH/grid), and Secondary NCS, then click **Start Net**.
   3. To clone a previous net's exact settings, press **`Alt+S`** to open the **Nets** drawer and click **Start Next** on any closed net card.
+  4. **Changing NCS (Handoff or Edit Net):** Click **Handoff** (or **Edit Net**) and enter or look up (`🔍`) the new NCS callsign, name, QTH/location, and grid—Net Logger updates both the net header/reports and the station's check-in row automatically.
+  5. **Deleting an Aborted Net:** Click **Delete Net** in the active net header (or inside **Edit Net**, or **Delete** on any card in the **Nets** drawer) and confirm in the dialog. Check-ins for that net are removed while any ARRL Radiograms stay archived in **NTS History**.
 
 ### How do I check in stations rapidly without taking my hands off the keyboard?
 - **Outcome:** Looks up the operator's callsign (via local roster, shared offline cache, QRZ.com XML, or Callook.info), auto-fills Name, QTH, County/State, Grid, Spotter ID, and RACES ID, logs the check-in, and returns focus to the Callsign box.
@@ -62,7 +64,7 @@ See also: [**System Architecture & Editable draw.io Diagram (`docs/ARCHITECTURE.
 - **Outcome:** Lets you dock **On-Air Scripts**, **ARRL Radiograms**, **NTS History**, and **Operator Roster** on the Left, Right, Top, or Bottom of the main check-in log and customize themes/fonts.
 - **How to Achieve It:**
   - **Dock & Resize Panels:** Press **`Alt+L`** (or click **Panels**) to toggle visibility or move any panel to the **Left**, **Right**, **Top**, or **Bottom** dock, and drag the splitter bars between zones to resize.
-  - **Edit On-Air NCS Scripts:** Press **`Alt+P`** to toggle the **Scripts** reader (which live-substitutes `{{NCS_CALL}}`, `{{NET_NAME}}`, `{{FREQUENCY}}`, `{{UTC_TIME}}`, `{{UTC_DATE}}`, `{{LOCAL_TIME}}`, `{{LOCAL_DATE}}`, `{{LOCAL_TZ}}`, `{{LOCAL_UTC_TIME}}`, `{{CHECKIN_COUNT}}`, and `{{TRAFFIC_COUNT}}`), or open **Preferences → On-Air Scripts** to create custom scripts.
+  - **Edit On-Air NCS Scripts:** Press **`Alt+P`** to toggle the **Scripts** reader (which live-substitutes `{{NCS_CALL}}`, `{{NCS_NAME}}`, `{{NCS_QTH}}`, `{{NCS_GRID}}`, `{{NET_NAME}}`, `{{FREQUENCY}}`, `{{UTC_TIME}}`, `{{UTC_DATE}}`, `{{LOCAL_TIME}}`, `{{LOCAL_DATE}}`, `{{LOCAL_TZ}}`, `{{LOCAL_UTC_TIME}}`, `{{CHECKIN_COUNT}}`, and `{{TRAFFIC_COUNT}}`), or open **Preferences → On-Air Scripts** to create custom scripts.
   - **Change Themes & Scroll Preferences:** Press **`Alt+,`** to open the scrollable **Preferences** dialog and pick from **9 cockpit themes** (`Shack Dark`, `Night Red`, `Amber CRT`, `Forest EOC`, `Daylight`, `Paper Warm`, `EOC Light`, `Sky Breeze`, `High Contrast`).
 
 ### How do I export a FEMA ICS-214 Activity Log, ADIF log, or Monthly NTS Net Report?
