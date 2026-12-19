@@ -27,7 +27,7 @@
     "w5cdn-suite-core": "github:edenhare/w5cdn-suite-core#v0.8.1"
   },
   "devDependencies": {
-    "@types/node": "^26.6.11",
+    "@types/node": "^26.6.12",
     "@types/sql.js": "^1.4.9",
     "@vitest/coverage-v8": "^5.1.2",
     "electron": "^45.7.0",
